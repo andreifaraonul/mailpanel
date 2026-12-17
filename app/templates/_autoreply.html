@@ -14,6 +14,9 @@
         <label>{{ icon('calendar', 'sm') }} Începând cu <span class="muted">(opțional)</span><input type="date" name="ar_start" value="{{ m.ar_start }}"></label>
         <label>{{ icon('calendar', 'sm') }} Până pe <span class="muted">(opțional, inclusiv)</span><input type="date" name="ar_end" value="{{ m.ar_end }}"></label>
       </div>
+      <label>Numele expeditorului <span class="muted">(cum apare la cel care primește răspunsul)</span>
+        <div class="ar-sender">{{ icon('user', 'sm') }}<input name="ar_name" maxlength="80" value="{{ m.ar_name }}" placeholder="{{ m.name or 'ex: Andrei Faraonul' }}" data-ar-name data-default="{{ m.name }}"><span class="muted small nowrap">&lt;{{ m.email }}&gt;</span></div>
+        <span class="muted small" data-ar-preview>Destinatarul vede: <b>{{ m.ar_name or m.name or m.email }}</b> &lt;{{ m.email }}&gt;</span></label>
       <label>Subiect <span class="muted">(gol = „Auto: subiectul original”)</span><input name="ar_subject" maxlength="200" value="{{ m.ar_subject }}" placeholder="ex: Sunt în concediu"></label>
       <label>Mesaj<textarea name="ar_body" rows="7" maxlength="5000" placeholder="Bună ziua,&#10;&#10;Sunt în concediu până pe 5 ianuarie și voi răspunde după ce revin. Pentru urgențe scrieți la office@firma.ro.&#10;&#10;Mulțumesc!">{{ m.ar_body }}</textarea></label>
       <label>Același expeditor primește răspunsul cel mult o dată la

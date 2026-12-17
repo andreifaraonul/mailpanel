@@ -40,7 +40,8 @@ def render(m, aliases=()):
     body = []
     if vacation:
         req.add('vacation')
-        name = re.sub(r'["\\<>\r\n]', '', m['name'] or '').strip()
+        custom = m['ar_name'] if 'ar_name' in m.keys() else ''
+        name = re.sub(r'["\\<>\r\n]', '', custom or m['name'] or '').strip()
         frm = '"%s" <%s>' % (name, email) if name else email
         days = min(max(int(m['ar_days'] or 1), 1), 30)
         args = [':days %d' % days]

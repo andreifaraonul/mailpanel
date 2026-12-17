@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS mailboxes (
     signature TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'active',
     ar_enabled INTEGER NOT NULL DEFAULT 0,
+    ar_name TEXT NOT NULL DEFAULT '',
     ar_subject TEXT NOT NULL DEFAULT '',
     ar_body TEXT NOT NULL DEFAULT '',
     ar_start TEXT NOT NULL DEFAULT '',
@@ -116,7 +117,7 @@ AUTOREPLY_COLUMNS = [
     ('ar_body', "TEXT NOT NULL DEFAULT ''"), ('ar_start', "TEXT NOT NULL DEFAULT ''"),
     ('ar_end', "TEXT NOT NULL DEFAULT ''"), ('ar_days', "INTEGER NOT NULL DEFAULT 1"),
     ('fwd_to', "TEXT NOT NULL DEFAULT ''"), ('fwd_keep', "INTEGER NOT NULL DEFAULT 1"),
-    ('remote_avatars', "INTEGER NOT NULL DEFAULT 1"),
+    ('remote_avatars', "INTEGER NOT NULL DEFAULT 1"), ('ar_name', "TEXT NOT NULL DEFAULT ''"),
 ]
 
 

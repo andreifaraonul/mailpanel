@@ -35,7 +35,7 @@ app.jinja_env.globals['quota_parts'] = quota_parts
 app.jinja_env.filters['datetime'] = lambda ts: datetime.fromtimestamp(int(ts)).strftime('%d.%m.%Y %H:%M') if ts else ''
 
 
-ASSET_V = '16'
+ASSET_V = '17'
 
 
 def webmail_url():

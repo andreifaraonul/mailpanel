@@ -27,6 +27,7 @@ def parse(form, email):
     """Validate the form. Returns (values, error)."""
     v = {
         'ar_enabled': 1 if form.get('ar_enabled') else 0,
+        'ar_name': ' '.join(re.sub(r'["\\<>\r\n]', '', form.get('ar_name', '')).split())[:80],
         'ar_subject': form.get('ar_subject', '').strip()[:200],
         'ar_body': form.get('ar_body', '').replace('\r\n', '\n').strip()[:5000],
         'ar_start': form.get('ar_start', '').strip(),
@@ -62,9 +63,9 @@ def parse(form, email):
 
 def save(db, mailbox_id, email, values):
     """Store the settings and rebuild the Sieve script. Returns (ok, message)."""
-    db.execute('UPDATE mailboxes SET ar_enabled=?, ar_subject=?, ar_body=?, ar_start=?, ar_end=?, ar_days=?, '
-               'fwd_to=?, fwd_keep=? WHERE id=?',
-               (values['ar_enabled'], values['ar_subject'], values['ar_body'], values['ar_start'],
+    db.execute('UPDATE mailboxes SET ar_enabled=?, ar_name=?, ar_subject=?, ar_body=?, ar_start=?, ar_end=?, '
+               'ar_days=?, fwd_to=?, fwd_keep=? WHERE id=?',
+               (values['ar_enabled'], values['ar_name'], values['ar_subject'], values['ar_body'], values['ar_start'],
                 values['ar_end'], values['ar_days'], values['fwd_to'], values['fwd_keep'], mailbox_id))
     db.commit()
     return sync(email)

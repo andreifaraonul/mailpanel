@@ -126,6 +126,13 @@
     sync();
   });
 
+  // ---- auto-reply sender name: live preview ----
+  $$('[data-ar-name]').forEach(function (inp) {
+    var pv = inp.closest('label').querySelector('[data-ar-preview] b');
+    var sync = function () { if (pv) pv.textContent = inp.value.trim() || inp.getAttribute('data-default') || inp.closest('label').querySelector('.ar-sender .muted').textContent.replace(/[<>]/g, ''); };
+    inp.addEventListener('input', sync);
+  });
+
   // ---- click to copy ----
   $$('[data-copy]').forEach(function (el) {
     el.title = 'Click pentru copiere';
