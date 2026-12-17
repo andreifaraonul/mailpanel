@@ -428,3 +428,10 @@ form.inline{display:inline-flex;gap:6px;margin:0}
 .pw-eye,.pw-eye-off{display:inline-flex}
 .pw-eye-off,.pw.shown .pw-eye{display:none}
 .pw.shown .pw-eye-off{display:inline-flex}
+.pw-in.shown .pw-eye{display:none}.pw-in.shown .pw-eye-off{display:inline-flex}
+.pw-in input{padding-right:46px}
+.pw-toggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:34px;height:34px;display:grid;place-items:center;
+  border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;padding:0}
+.pw-toggle:hover{background:var(--hover);color:var(--text)}
+.pw-toggle:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+.input-icon .pw-toggle svg.i{position:static;transform:none;left:auto;color:inherit}

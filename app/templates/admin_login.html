@@ -10,7 +10,7 @@
   <h1>{{ panel_name() }}</h1>
   <p class="muted">Panou de administrare server mail</p>
   <div class="input-icon">{{ icon('user') }}<input name="username" placeholder="Utilizator" autocomplete="username" required autofocus></div>
-  <div class="input-icon">{{ icon('lock') }}<input name="password" type="password" placeholder="Parolă" autocomplete="current-password" required></div>
+  <div class="input-icon pw-in">{{ icon('lock') }}<input name="password" type="password" placeholder="Parolă" autocomplete="current-password" required><button type="button" class="pw-toggle" data-pwshow title="Arată parola" aria-label="Arată parola"><span class="pw-eye">{{ icon('eye') }}</span><span class="pw-eye-off">{{ icon('eye-off') }}</span></button></div>
   <button class="btn primary block">Intră în panou {{ icon('arrow-right') }}</button>
   <div class="auth-foot">{{ icon('lock', 'sm') }} Conexiune securizată · acces doar pentru administratori</div>
 </form>
