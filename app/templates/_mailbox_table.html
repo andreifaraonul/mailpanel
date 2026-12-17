@@ -28,6 +28,7 @@
           {% if m.status != 'active' %}<button class="btn sm success" formaction="{{ url_for('admin.mailbox_status', mid=m.id) }}" name="status" value="active" title="Reactivează">{{ icon('play-circle', 'sm') }} Activează</button>{% endif %}
           {% if m.status != 'suspended' %}<button class="btn sm icon warn" formaction="{{ url_for('admin.mailbox_status', mid=m.id) }}" name="status" value="suspended" title="Suspendă: {{ STATUS['suspended'][2] }}">{{ icon('pause-circle', 'sm') }}</button>{% endif %}
           {% if m.status != 'blocked' %}<button class="btn sm icon danger" formaction="{{ url_for('admin.mailbox_status', mid=m.id) }}" name="status" value="blocked" title="Blochează: {{ STATUS['blocked'][2] }}">{{ icon('ban', 'sm') }}</button>{% endif %}
+          <a class="btn sm icon" href="{{ url_for('admin.autoreplies', mid=m.id) }}#autoreply" title="Răspuns automat / redirecționare">{{ icon('auto-reply', 'sm') }}</a>
           <a class="btn sm icon" href="{{ url_for('admin.mailbox_edit', mid=m.id) }}" title="Editează / schimbă parola">{{ icon('pen', 'sm') }}</a>
           <button class="btn sm icon danger" formaction="{{ url_for('admin.mailbox_delete', mid=m.id) }}" data-confirm="Ștergi {{ m.email }} și TOATE mesajele ei?" title="Șterge definitiv">{{ icon('trash', 'sm') }}</button>
         </div></td>

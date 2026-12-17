@@ -419,3 +419,8 @@ code.wrap,.wrap{overflow-wrap:anywhere;white-space:normal}
 .rte.plain .rte-area{display:none}
 .compose textarea[data-rte-text]{flex:1;min-height:300px;border:0;border-radius:0;box-shadow:none!important;padding:18px 20px;background:transparent;resize:none;font-size:14.5px;line-height:1.6}
 @media (max-width:720px){.rte-bar{padding:4px 6px}.rte-sep{display:none}.rte-mode span{display:none}}
+/* ---- admin: auto-replies page ---- */
+.ar-pick{display:flex;align-items:flex-end;gap:10px}
+.ar-pick .grow{flex:1;max-width:560px}
+.ar-subj{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:4px}
+form.inline{display:inline-flex;gap:6px;margin:0}

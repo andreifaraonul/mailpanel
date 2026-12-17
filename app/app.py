@@ -33,7 +33,7 @@ app.jinja_env.filters['size'] = fmt_size
 app.jinja_env.filters['datetime'] = lambda ts: datetime.fromtimestamp(int(ts)).strftime('%d.%m.%Y %H:%M') if ts else ''
 
 
-ASSET_V = '10'
+ASSET_V = '11'
 
 
 def webmail_url():

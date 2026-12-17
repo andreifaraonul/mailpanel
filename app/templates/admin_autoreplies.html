@@ -1,0 +1,70 @@
+{% extends 'admin_base.html' %}
+{% from '_autoreply.html' import autoreply_form with context %}
+{% from '_ui.html' import empty with context %}
+{% block title %}Răspunsuri automate · {{ panel_name() }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Răspunsuri automate</h1><div class="sub">Setează mesaje de absență (concediu, plecat din firmă etc.) și redirecționări pentru orice adresă.</div></div>
+</div>
+
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('plus') }}</span> {{ 'Editează pentru ' ~ m.email if m else 'Răspuns automat nou' }}</h2>
+    {% if m %}<a class="btn sm ghost" href="{{ url_for('admin.autoreplies') }}">{{ icon('x', 'sm') }} Închide</a>{% endif %}</div>
+  {% if boxes %}
+  <form method="get" action="{{ url_for('admin.autoreplies') }}" class="row-form ar-pick">
+    <label class="grow">Adresa de email
+      <select name="mid" data-autosubmit>
+        <option value="">— alege adresa —</option>
+        {% for dom, items in boxes|groupby('domain') %}
+        <optgroup label="{{ dom }}">
+          {% for b in items %}<option value="{{ b.id }}" {{ 'selected' if m and m.id == b.id }}>{{ b.email }}{{ '  · răspuns automat pornit' if b.ar_enabled }}{{ '  · redirecționează' if b.fwd_to }}</option>{% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </label>
+    <noscript><button class="btn">Alege</button></noscript>
+  </form>
+  {% if not m %}<p class="muted small" style="margin:12px 0 0">{{ icon('info', 'sm') }} Alege adresa, apoi completează mesajul. Poți seta o perioadă (ex: concediul), iar la final răspunsul se oprește singur.</p>{% endif %}
+  {% else %}
+    {{ empty('at', 'Nicio adresă încă. Creează întâi o adresă de email pe un domeniu.') }}
+  {% endif %}
+</section>
+
+{% if m %}
+<div id="autoreply" class="grid2-gap">
+  {{ autoreply_form(m, st, url_for('admin.autoreplies', mid=m.id), 'acestei adrese') }}
+</div>
+{% endif %}
+
+<section class="card" style="margin-top:22px">
+  <div class="card-head"><h2><span class="ic">{{ icon('auto-reply') }}</span> Configurate acum <span class="count">{{ active|length }}</span></h2></div>
+  {% if active %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Adresă</th><th>Răspuns automat</th><th>Perioadă</th><th>Redirecționare</th><th class="right">Acțiuni</th></tr></thead>
+    <tbody>
+    {% for r in active %}
+      <tr>
+        <td><div class="cell-main"><div class="avatar">{{ (r.m.name or r.m.email)[:1] }}</div><div><b>{{ r.m.email }}</b><span class="muted small">{{ r.m.name or '—' }}</span></div></div></td>
+        <td>{% if r.m.ar_enabled %}<span class="pill {{ r.st.cls }}">{{ r.st.label }}</span>
+            <div class="muted small ar-subj" title="{{ r.m.ar_body }}">{{ r.m.ar_subject or ('Auto: subiectul original') }}</div>
+            {% else %}<span class="pill plain">Oprit</span>{% endif %}</td>
+        <td class="small nowrap">{% if r.m.ar_enabled and (r.m.ar_start or r.m.ar_end) %}{% if r.start and r.end %}{{ r.start }} → {{ r.end }}{% elif r.end %}până pe {{ r.end }}{% else %}din {{ r.start }}{% endif %}{% elif r.m.ar_enabled %}<span class="muted">fără limită</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="small">{% if r.m.fwd_to %}{{ icon('forward', 'sm') }} {{ r.m.fwd_to.replace(' ', ', ') }}<div class="muted">{{ 'păstrează și o copie' if r.m.fwd_keep else 'fără copie' }}</div>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="right"><div class="row-actions">
+          <a class="btn sm" href="{{ url_for('admin.autoreplies', mid=r.m.id) }}#autoreply">{{ icon('pen', 'sm') }} Editează</a>
+          <form method="post" action="{{ url_for('admin.autoreplies') }}" class="inline">{{ csrf_field() }}<input type="hidden" name="mid" value="{{ r.m.id }}">
+            {% if r.m.ar_enabled %}<button class="btn sm warn" name="op" value="stop_ar" title="Oprește răspunsul automat">{{ icon('pause-circle', 'sm') }} Oprește</button>{% endif %}
+            {% if r.m.fwd_to %}<button class="btn sm icon danger" name="op" value="stop_fwd" title="Oprește redirecționarea" data-confirm="Oprești redirecționarea pentru {{ r.m.email }}?">{{ icon('x', 'sm') }}</button>{% endif %}
+          </form>
+        </div></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+    {{ empty('auto-reply', 'Nicio adresă nu are răspuns automat sau redirecționare.') }}
+  {% endif %}
+</section>
+{% endblock %}

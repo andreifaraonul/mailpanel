@@ -449,6 +449,43 @@ def mailboxes():
     return render_template('admin_mailboxes.html', rows=rows, q=q, st=st, usage=quota_usage())
 
 
+# ---------------- auto-replies (all mailboxes) ----------------
+@bp.route('/autoreplies', methods=['GET', 'POST'])
+@admin_required
+def autoreplies():
+    db = get_db()
+    mid = request.values.get('mid', type=int)
+    m = get_mailbox(mid) if mid else None
+    if request.method == 'POST':
+        if not m:
+            abort(400)
+        op = request.form.get('op')
+        if op == 'autoreply':
+            values, err = ar.parse(request.form, m['email'])
+            if err:
+                flash(err, 'error')
+                return redirect(url_for('admin.autoreplies', mid=m['id']) + '#autoreply')
+            ok, out = ar.save(db, m['id'], m['email'], values)
+            flash(('Setările pentru %s au fost salvate.' % m['email']) if ok
+                  else 'Salvat, dar filtrul nu a putut fi activat: %s' % out, 'ok' if ok else 'error')
+            return redirect(url_for('admin.autoreplies'))
+        if op in ('stop_ar', 'stop_fwd'):
+            col = 'ar_enabled=0' if op == 'stop_ar' else "fwd_to='', fwd_keep=1"
+            db.execute('UPDATE mailboxes SET %s WHERE id=?' % col, (m['id'],))
+            db.commit()
+            ok, out = ar.sync(m['email'])
+            flash(('%s pentru %s.' % ('Răspunsul automat a fost oprit' if op == 'stop_ar' else 'Redirecționarea a fost oprită',
+                                         m['email'])) if ok else 'Eroare la actualizarea filtrului: %s' % out,
+                  'ok' if ok else 'error')
+            return redirect(url_for('admin.autoreplies'))
+        abort(400)
+    boxes = db.execute('SELECT m.*, d.name AS domain FROM mailboxes m JOIN domains d ON d.id=m.domain_id '
+                       'ORDER BY d.name, m.local_part').fetchall()
+    active = [{'m': b, 'st': ar.state(b), 'start': ar.fmt(b['ar_start']), 'end': ar.fmt(b['ar_end'])}
+              for b in boxes if b['ar_enabled'] or b['fwd_to']]
+    return render_template('admin_autoreplies.html', boxes=boxes, active=active, m=m,
+                           st=ar.state(m) if m else None)
+
 # ---------------- aliases ----------------
 @bp.route('/domains/<int:did>/aliases/add', methods=['POST'])
 @admin_required

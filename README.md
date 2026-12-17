@@ -121,6 +121,8 @@ Pentru configurare automată, pune și înregistrările opționale `autoconfig`,
 ### Răspuns automat și redirecționare
 
 Webmail → **Răspuns automat**: pornești mesajul de absență, opțional cu dată de început și de sfârșit; același expeditor îl primește cel mult o dată pe zi (configurabil). Nu se răspunde la newslettere, liste sau mesaje automate. Tot acolo setezi redirecționarea către alte adrese.
+
+Adminul poate face același lucru pentru orice adresă din panou → **Răspunsuri automate**: alegi adresa, scrii mesajul, iar pagina arată toate adresele care au răspuns automat sau redirecționare, cu butoane de editare și oprire.
 Adminul poate face același lucru din panou, pe pagina fiecărei adrese.
 
 ### Linie de comandă (opțional)

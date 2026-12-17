@@ -10,6 +10,7 @@
       <div class="nav-label">Mail</div>
       <a href="{{ url_for('admin.dashboard') }}" class="{{ 'on' if ep in ('admin.dashboard','admin.domain') }}">{{ icon('globe') }}<span class="label">Domenii</span></a>
       <a href="{{ url_for('admin.mailboxes') }}" class="{{ 'on' if ep in ('admin.mailboxes','admin.mailbox_edit') }}">{{ icon('at') }}<span class="label">Adrese email</span></a>
+      <a href="{{ url_for('admin.autoreplies') }}" class="{{ 'on' if ep == 'admin.autoreplies' }}">{{ icon('auto-reply') }}<span class="label">Răspunsuri automate</span></a>
       <a href="{{ url_for('admin.queue') }}" class="{{ 'on' if ep == 'admin.queue' }}">{{ icon('layers') }}<span class="label">Coadă mail</span></a>
       <div class="nav-label">Sistem</div>
       <a href="{{ url_for('admin.settings') }}" class="{{ 'on' if ep == 'admin.settings' }}">{{ icon('server') }}<span class="label">Server &amp; SSL</span></a>
