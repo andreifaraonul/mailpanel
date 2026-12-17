@@ -7,6 +7,9 @@
   <div class="wm-head"><h1>{{ {'reply':'Răspuns','replyall':'Răspuns tuturor','forward':'Redirecționare'}.get(d.mode, 'Mesaj nou') }}</h1>
     <a class="btn sm ghost" href="{{ url_for('webmail.mailbox') }}">{{ icon('x', 'sm') }} Renunță</a></div>
   <div class="compose-card">
+    {% if froms and froms|length > 1 %}
+    <div class="cfield"><label>De la</label><select name="from" class="from-select">{% for c in froms %}<option value="{{ c.value }}" {{ 'selected' if c.value == d.from }}>{{ c.label }}</option>{% endfor %}</select></div>
+    {% endif %}
     <div class="cfield"><label>Către</label><input name="to" value="{{ d.to }}" placeholder="adresa@exemplu.ro, alta@exemplu.com" {{ 'autofocus' if not d.to }}>
       <button type="button" class="linkbtn small muted" data-toggle="#ccbcc">Cc / Bcc</button></div>
     <div id="ccbcc" class="{{ '' if d.cc or d.bcc else 'hidden' }}">

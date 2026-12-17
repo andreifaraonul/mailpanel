@@ -1,5 +1,6 @@
 """MailPanel - webmail (IMAP + SMTP client)."""
 import base64
+import hashlib
 import html
 import imaplib
 import math
@@ -24,6 +25,7 @@ from flask import (Blueprint, render_template, request, session, redirect, url_f
                    abort, Response, jsonify)
 
 import autoreply as ar
+import avatars
 import msginfo
 import richtext
 from common import (CONFIG, cfg, get_db, hash_password, verify_password, rate_limited, record_fail,
@@ -275,7 +277,9 @@ class Mailbox:
             return []
         typ, data = self.c.uid('FETCH', ','.join(map(str, uids)),
                                '(UID FLAGS RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER.FIELDS '
-                               '(FROM TO CC SUBJECT DATE CONTENT-TYPE)])')
+                               '(FROM TO CC SUBJECT DATE CONTENT-TYPE RETURN-PATH RECEIVED RECEIVED-SPF '
+                               'AUTHENTICATION-RESULTS DELIVERED-TO X-ORIGINAL-TO)])')
+        host = cfg().get('hostname', '')
         res = {}
         for item in data or []:
             if not isinstance(item, tuple):
@@ -300,7 +304,20 @@ class Mailbox:
                 except ValueError:
                     dt = None
             ctype = hget(h, 'Content-Type').lower() if h else ''
+            fa = addrs(hget(h, 'From')) if h else []
+            ta = addrs(hget(h, 'To')) if h else []
+            try:
+                ok = bool(h) and msginfo.trusted(h, host)
+            except Exception:
+                ok = False
             res[uid] = {
+                'from_addr': fa[0][1].lower() if fa else '',
+                'from_name': (fa[0][0] or fa[0][1]) if fa else '',
+                'to_addr': ta[0][1].lower() if ta else '',
+                'to_name': (ta[0][0] or ta[0][1]) if ta else '',
+                'trusted': ok,
+                'rcpts': [a.lower() for _, a in addrs(hget(h, 'To'), hget(h, 'Cc'), hget(h, 'Delivered-To'),
+                                                     hget(h, 'X-Original-To'))] if h else [],
                 'uid': uid,
                 'subject': (hget(h, 'Subject') if h else '') or '(fără subiect)',
                 'from': short_addr(hget(h, 'From')) if h else '',
@@ -454,7 +471,10 @@ def sidebar(current):
         total, unseen = g.mb.status(f['raw'])
         folders.append(dict(f, unseen=unseen, total=total))
     row = my_row()
-    return {'folders': folders, 'quota': g.mb.quota(), 'cur': current, 'me': session.get('wm_user'),
+    me = session.get('wm_user')
+    return {'folders': folders, 'quota': g.mb.quota(), 'cur': current, 'me': me,
+            'me_avatar': avatar_url(me, True, avatars.versions(get_db(), [me]), local_only=True),
+            'me_color': av_color(me or ''), 'me_name': (row['name'] if row else '') or me,
             'ar_on': bool(row) and (ar.state(row)['on'] or bool(row['fwd_to']))}
 
 @bp.route('/')
@@ -508,6 +528,7 @@ def mailbox():
     msgs = g.mb.headers(uids[(page - 1) * PER_PAGE:page * PER_PAGE])
     sb = sidebar(f)
     fo = g.mb.folder(f) or {'label': utf7_decode(f), 'special': None}
+    decorate(msgs, fo['special'])
     return render_template('wm_list.html', msgs=msgs, total=len(uids), page=page, pages=pages, q=qs,
                            folder=f, flabel=fo['label'], fspecial=fo['special'], sig=folder_sig(f),
                            maxuid=max(uids) if uids else 0, **sb)
@@ -541,6 +562,7 @@ def api_state():
                 page = min(page, pages)
                 msgs = g.mb.headers(uids[(page - 1) * PER_PAGE:page * PER_PAGE])
                 fo = g.mb.folder(f)
+                decorate(msgs, fo['special'])
                 since = request.args.get('since', 0, type=int)
                 out.update(total=len(uids), maxuid=max(uids) if uids else 0, html=render_template(
                     '_msglist.html', msgs=msgs, folder=f, fspecial=fo['special'], q='', since=since))
@@ -567,8 +589,21 @@ def read():
     raw, flags = g.mb.fetch(f, uid)
     if '\\Seen' not in flags:
         g.mb.set_flag(f, [uid], '\\Seen', True)
-    info = message_info(PARSER.parsebytes(raw))
+    msg = PARSER.parsebytes(raw)
+    info = message_info(msg)
     fo = g.mb.folder(f) or {'special': None}
+    fa = addrs(info['from'])
+    addr = fa[0][1].lower() if fa else ''
+    try:
+        ok = msginfo.trusted(msg, cfg().get('hostname', ''))
+    except Exception:
+        ok = False
+    info['from_addr'] = addr
+    info['av_color'] = av_color(addr or info['from'])
+    info['av_initial'] = initial((fa[0][0] or fa[0][1]) if fa else info['from'])
+    info['avatar'] = avatar_url(addr, ok, avatars.versions(get_db(), [addr]))
+    info['via'] = via_alias([a.lower() for _, a in addrs(info['to'], info['cc'], hget(msg, 'Delivered-To'),
+                                                          hget(msg, 'X-Original-To'))])
     return render_template('wm_read.html', m=info, uid=uid, folder=f, fspecial=fo['special'],
                            img=request.args.get('img') == '1', **sidebar(f))
 
@@ -768,6 +803,115 @@ def action():
 def my_row():
     return get_db().execute('SELECT * FROM mailboxes WHERE email=?', (session['wm_user'],)).fetchone()
 
+
+# ---------- pictures, aliases ----------
+def av_color(key):
+    h = int(hashlib.md5((key or '').lower().encode()).hexdigest()[:6], 16) % 360
+    return 'hsl(%d 55%% 47%%)' % h
+
+
+def initial(name):
+    name = re.sub(r'["\'<>]', '', name or '').strip()
+    for ch in name:
+        if ch.isalnum():
+            return ch.upper()
+    return '?'
+
+
+def avatar_url(email, trusted, vers, local_only=False):
+    """URL of a sender picture, or '' (initials only)."""
+    if not email or not trusted:
+        return ''  # unproven sender: never show a picture (not even a local user's) on a possible fake
+    if email in vers:
+        return url_for('webmail.avatar', e=email, v=vers[email])
+    if local_only:
+        return ''
+    return url_for('webmail.avatar', e=email, t=1)
+
+
+def my_aliases():
+    """Aliases that deliver to the logged-in user: [{'source', 'name', 'catchall'}]."""
+    if 'aliases' not in g:
+        me = session.get('wm_user', '').lower()
+        out = []
+        for r in get_db().execute('SELECT source, destination, name FROM aliases WHERE active=1'):
+            dests = [x.strip().lower() for x in re.split(r'[\s,;]+', r['destination']) if x.strip()]
+            if me in dests and r['source'].lower() != me:
+                out.append({'source': r['source'].lower(), 'name': r['name'],
+                            'catchall': r['source'].startswith('@')})
+        g.aliases = out
+    return g.aliases
+
+
+def via_alias(rcpts):
+    """The alias a message reached us through (exact address first, then a named catch-all)."""
+    me = session.get('wm_user', '').lower()
+    if me in rcpts and not any(a['source'] in rcpts for a in my_aliases() if not a['catchall']):
+        return None
+    for a in my_aliases():
+        if not a['catchall'] and a['source'] in rcpts:
+            return {'name': a['name'] or a['source'], 'address': a['source']}
+    for a in my_aliases():
+        if a['catchall'] and a['name']:
+            hit = next((r for r in rcpts if r.endswith(a['source']) and r != me), None)
+            if hit:
+                return {'name': a['name'], 'address': hit}
+    return None
+
+
+def decorate(msgs, special):
+    """Pictures, colors and the alias label for the message list."""
+    sent = special in ('sent', 'drafts')
+    keys = [m['to_addr'] if sent else m['from_addr'] for m in msgs]
+    vers = avatars.versions(get_db(), keys)
+    for m, key in zip(msgs, keys):
+        m['av_initial'] = initial(m['to_name'] if sent else m['from_name'])
+        m['av_color'] = av_color(key)
+        m['avatar'] = avatar_url(key, sent or m['trusted'], vers)
+        m['via'] = None if sent else via_alias(m['rcpts'])
+
+
+def _image(mime, data, max_age):
+    resp = Response(data, mimetype=mime)
+    resp.headers['Cache-Control'] = 'private, max-age=%d' % max_age
+    resp.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    return resp
+
+
+@bp.route('/avatar')
+def avatar():
+    """Picture of an address: own upload first; remote (BIMI, Gravatar, company icon) only with t=1."""
+    if not credentials():
+        return Response(status=401)
+    email = request.args.get('e', '').strip().lower()[:254]
+    db = get_db()
+    own = avatars.get_own(db, email)
+    if own:
+        return _image(own[0], own[1], 30 * 86400 if request.args.get('v') else 300)
+    miss = Response(status=404, headers={'Cache-Control': 'private, max-age=21600'})
+    if request.args.get('t') != '1' or '@' not in email:
+        return miss
+    row = my_row()
+    if row is not None and not row['remote_avatars']:
+        return miss
+    if db.execute('SELECT 1 FROM domains WHERE name=?', (email.rsplit('@', 1)[1],)).fetchone():
+        return miss  # our own domains: only uploaded pictures
+    found = avatars.remote(email)
+    return _image(found[0], found[1], 86400) if found else miss
+
+
+def from_choices(row):
+    """Addresses the user may send as: own address + exact aliases that deliver to them."""
+    me = session['wm_user']
+    name = (row['name'] if row else '') or ''
+    out = [{'value': me, 'label': formataddr((name, me)) if name else me}]
+    for a in my_aliases():
+        if not a['catchall']:
+            out.append({'value': a['source'], 'label': formataddr((a['name'], a['source'])) if a['name'] else a['source'],
+                        'name': a['name']})
+    return out
+
 @bp.route('/compose', methods=['GET', 'POST'])
 @login_required
 def compose():
@@ -780,13 +924,17 @@ def compose():
     f = request.args.get('f', 'INBOX')
     uid = request.args.get('uid', type=int)
     d = {'to': request.args.get('to', ''), 'cc': '', 'bcc': '', 'subject': '', 'body': '', 'html': '',
-         'in_reply_to': '', 'references': '', 'mode': mode, 'f': f, 'uid': uid or '', 'fwd': []}
+         'in_reply_to': '', 'references': '', 'mode': mode, 'f': f, 'uid': uid or '', 'fwd': [], 'from': me}
     sig_block = ('\n\n-- \n' + sig) if sig else ''
     sig_html = ('<p><br></p><div class="mp-signature">-- <br>%s</div>' % richtext.text_to_html(sig)) if sig else ''
     if mode in ('reply', 'replyall', 'forward') and uid:
         raw, _ = g.mb.fetch(f, uid)
         msg = PARSER.parsebytes(raw)
         info = message_info(msg)
+        via = via_alias([a.lower() for _, a in addrs(info['to'], info['cc'], hget(msg, 'Delivered-To'),
+                                                      hget(msg, 'X-Original-To'))])
+        if via and any(c['value'] == via['address'] for c in from_choices(row)):
+            d['from'] = via['address']
         orig = info['parts']['text'] or html_to_text(info['parts']['html'])
         orig_html = (richtext.sanitize(richtext.body_of(info['parts']['html'])) if info['parts']['html']
                      else richtext.text_to_html(info['parts']['text'] or ''))
@@ -825,13 +973,16 @@ def compose():
     else:
         d['body'] = sig_block
         d['html'] = sig_html
-    return render_template('wm_compose.html', d=d, **sidebar(None))
+    return render_template('wm_compose.html', d=d, froms=from_choices(row), **sidebar(None))
 
 def send(row):
     me, pw = credentials()
     form = request.form
     d = {k: form.get(k, '') for k in ('to', 'cc', 'bcc', 'subject', 'body', 'html', 'in_reply_to', 'references',
-                                       'mode', 'f', 'uid')}
+                                       'mode', 'f', 'uid', 'from')}
+    froms = from_choices(row)
+    choice = next((c for c in froms if c['value'] == d['from'].strip().lower()), froms[0])
+    d['from'] = choice['value']
     d['html'] = richtext.sanitize(d['html'])
     is_html = form.get('format') == 'html' and d['html'].strip() != ''
     if not is_html:
@@ -841,17 +992,20 @@ def send(row):
     rcpts = list(dict.fromkeys(a for _, a in addrs(d['to'], d['cc'], d['bcc']) if '@' in a))
     if not rcpts and not save_draft:
         flash('Adaugă cel puțin un destinatar valid.', 'error')
-        return render_template('wm_compose.html', d=d, **sidebar(None))
+        return render_template('wm_compose.html', d=d, froms=froms, **sidebar(None))
 
     m = EmailMessage()
     name = (row['name'] if row else '') or ''
-    m['From'] = formataddr((name, me)) if name else me
+    if choice['value'] != me:
+        name = choice.get('name') or name
+    sender = choice['value']
+    m['From'] = formataddr((name, sender)) if name else sender
     for h in ('to', 'cc', 'bcc'):
         if d[h].strip():
             m[h.capitalize()] = d[h].strip()
     m['Subject'] = d['subject']
     m['Date'] = formatdate(localtime=True)
-    m['Message-ID'] = make_msgid(domain=me.split('@', 1)[1])
+    m['Message-ID'] = make_msgid(domain=sender.split('@', 1)[1])
     if d['in_reply_to']:
         m['In-Reply-To'] = d['in_reply_to']
         m['References'] = d['references'] or d['in_reply_to']
@@ -898,11 +1052,11 @@ def send(row):
         s = smtplib.SMTP('127.0.0.1', 587, timeout=60)
         s.starttls(context=_tls())
         s.login(me, pw)
-        s.send_message(m, from_addr=me, to_addrs=rcpts)
+        s.send_message(m, from_addr=sender, to_addrs=rcpts)
         s.quit()
     except (smtplib.SMTPException, OSError) as e:
         flash('Mesajul NU a fost trimis: %s' % e, 'error')
-        return render_template('wm_compose.html', d=d, **sidebar(None))
+        return render_template('wm_compose.html', d=d, froms=froms, **sidebar(None))
     try:
         g.mb.append(g.mb.special('sent'), '(\\Seen)', m.as_bytes())
         if d['mode'] in ('reply', 'replyall') and d['uid'].isdigit():
@@ -938,6 +1092,20 @@ def settings():
                 db.commit()
                 session['wm_pw'] = FERNET.encrypt(new.encode()).decode()
                 flash('Parola a fost schimbată.', 'ok')
+        elif op == 'avatar' and row:
+            val, err = avatars.parse_upload(request.form.get('avatar', ''))
+            if err:
+                flash(err, 'error')
+            else:
+                avatars.save_own(db, row['email'], *val)
+                flash('Poza de profil a fost salvată.', 'ok')
+        elif op == 'avatar_delete' and row:
+            avatars.delete_own(db, row['email'])
+            flash('Poza de profil a fost ștearsă.', 'ok')
+        elif op == 'remote_avatars' and row:
+            db.execute('UPDATE mailboxes SET remote_avatars=? WHERE id=?', (1 if request.form.get('on') else 0, row['id']))
+            db.commit()
+            flash('Setare salvată.', 'ok')
         elif op == 'create_folder':
             name = request.form.get('name', '').strip()
             if not name or len(name) > 100 or any(c in name for c in '%*"\\/.') or any(ord(c) < 32 for c in name):
@@ -954,7 +1122,8 @@ def settings():
                 typ, _ = g.mb.c.delete(q(raw))
                 flash('Dosar șters.' if typ == 'OK' else 'Dosarul nu a putut fi șters.', 'ok' if typ == 'OK' else 'error')
         return redirect(url_for('webmail.settings'))
-    return render_template('wm_settings.html', row=row, **sidebar(None))
+    own = avatars.versions(db, [row['email']]) if row else {}
+    return render_template('wm_settings.html', row=row, has_avatar=bool(own), **sidebar(None))
 
 
 # ---------- auto-reply / forwarding ----------

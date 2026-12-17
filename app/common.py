@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS mailboxes (
     ar_days INTEGER NOT NULL DEFAULT 1,
     fwd_to TEXT NOT NULL DEFAULT '',
     fwd_keep INTEGER NOT NULL DEFAULT 1,
+    remote_avatars INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS aliases (
@@ -73,8 +74,15 @@ CREATE TABLE IF NOT EXISTS aliases (
     domain_id INTEGER NOT NULL REFERENCES domains(id) ON DELETE CASCADE,
     source TEXT NOT NULL UNIQUE,
     destination TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
     active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS avatars (
+    email TEXT PRIMARY KEY,
+    mime TEXT NOT NULL,
+    data BLOB NOT NULL,
+    updated INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS admins (
     id INTEGER PRIMARY KEY,
@@ -108,6 +116,7 @@ AUTOREPLY_COLUMNS = [
     ('ar_body', "TEXT NOT NULL DEFAULT ''"), ('ar_start', "TEXT NOT NULL DEFAULT ''"),
     ('ar_end', "TEXT NOT NULL DEFAULT ''"), ('ar_days', "INTEGER NOT NULL DEFAULT 1"),
     ('fwd_to', "TEXT NOT NULL DEFAULT ''"), ('fwd_keep', "INTEGER NOT NULL DEFAULT 1"),
+    ('remote_avatars', "INTEGER NOT NULL DEFAULT 1"),
 ]
 
 
@@ -127,6 +136,9 @@ def migrate(con):
     dcols = {r[1] for r in con.execute('PRAGMA table_info(domains)')}
     if 'dns_status' not in dcols:
         con.execute("ALTER TABLE domains ADD COLUMN dns_status TEXT NOT NULL DEFAULT ''")
+    acols = {r[1] for r in con.execute('PRAGMA table_info(aliases)')}
+    if 'name' not in acols:
+        con.execute("ALTER TABLE aliases ADD COLUMN name TEXT NOT NULL DEFAULT ''")
     con.commit()
 
 

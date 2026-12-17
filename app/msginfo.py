@@ -182,6 +182,49 @@ def _aligned(a, b, mode):
     return a == b if mode == 's' else org_domain(a) == org_domain(b)
 
 
+# ---------- quick check for the message list (no network) ----------
+def trusted(msg, host):
+    """True when the From address is proven: sent by an authenticated account of this server
+    (envelope sender = From), or DKIM / SPF verified by our server and aligned with the From domain.
+    Used to decide whether a sender's picture may be shown."""
+    host = (host or '').lower()
+    from_addr = _addr(str(msg.get('From', '')))[1].lower()
+    from_dom = _domain(from_addr)
+    if not from_dom:
+        return False
+    names = [k.lower() for k in msg.keys()]
+    values = [str(v) for v in msg.values()]
+    rec_pos = [i for i, n in enumerate(names) if n == 'received']
+    if not rec_pos:
+        return True  # stored directly by the account owner (Sent, Drafts, imported)
+    entry, entry_pos = None, -1
+    for k, pos in enumerate(rec_pos):
+        hop = parse_received(values[pos])
+        if hop['with'] in ('LMTP', 'LMTPS') or (hop['by'].lower() == host and not hop['from']):
+            continue
+        if hop['by'].lower() == host and hop['from']:
+            entry, entry_pos = hop, pos
+        break
+    if entry is None:
+        return False
+    rp = _addr(str(msg.get('Return-Path', '')))[1].lower()
+    if entry['with'] == 'ESMTPSA' or _loopback(entry['ip']):
+        return bool(rp) and rp == from_addr
+    above = lambda name: [v for i, (n, v) in enumerate(zip(names, values)) if n == name and i < entry_pos]
+    ar = _ar_results(above('authentication-results'), host)
+    if ar:
+        for item in ar.get('dkim', []):
+            d = (item['props'].get('header.d') or item['props'].get('header.i', '').lstrip('@').split('@')[-1]).lower()
+            if item['result'] == 'pass' and d and org_domain(d) == org_domain(from_dom):
+                return True
+    spf = _spf_header(above('received-spf'))
+    if spf and spf['result'] == 'pass':
+        d = _domain(spf['props'].get('envelope-from', ''))
+        if d and org_domain(d) == org_domain(from_dom):
+            return True
+    return False
+
+
 # ---------- main ----------
 def analyze(msg, raw, host):
     """Returns a dict for the template (see wm_details.html)."""

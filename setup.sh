@@ -12,7 +12,7 @@
 # (safe for "curl | bash").
 set -uo pipefail
 export LC_ALL=C.UTF-8 LANG=C.UTF-8 DEBIAN_FRONTEND=noninteractive
-VERSION="2.5"
+VERSION="2.6"
 MP_REPO=${MP_REPO:-andreifaraonul/mailpanel}
 MP_BRANCH=${MP_BRANCH:-main}
 

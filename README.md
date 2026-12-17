@@ -12,6 +12,8 @@ Server de mail complet, multi-domeniu, cu **webmail** și **panou de administrar
 - **Mesajele apar live**: lista și numărul de necitite se actualizează singure la câteva secunde, cu notificări pe desktop
 - **De unde a venit mesajul**: serverul și IP-ul expeditorului, criptarea TLS, traseul complet, verificare SPF / DKIM / DMARC și avertizare la mesaje care pot fi false
 - Mesajele text se afișează curat: linkuri clickabile, textul citat strâns, semnătura estompată
+- **Poze de profil**: fiecare utilizator își pune poza din webmail (sau adminul din panou); în inbox apar pozele expeditorilor - colegii de pe server, logo-ul BIMI al firmelor, Gravatar sau sigla site-ului. Pozele apar doar la expeditorii verificați (DKIM / SPF), ca un mesaj fals să nu poată „împrumuta” poza cuiva
+- **Redirecționări cu nume**: fiecare adresă de redirecționare (ex: contact@) poate avea un nume (ex: „Contact Firma”); mesajele primite prin ea sunt etichetate în webmail, iar răspunsul pleacă automat de pe adresa respectivă, cu numele ei
 - **Mesaje HTML ca în Gmail**: editor cu text îngroșat / cursiv / subliniat, culori, mărimi, liste, aliniere, citat, linkuri și imagini în text (lipite, trase sau alese din calculator); se poate trece oricând la text simplu
 - Tema întunecată se aplică și mesajelor: textul închis la culoare e luminat automat, iar newsletterele cu design propriu rămân neschimbate
 - **Răspuns automat** (concediu / absență) cu perioadă de început și sfârșit, setat de fiecare utilizator din webmail sau de admin din panou

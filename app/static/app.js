@@ -85,6 +85,35 @@
     set(false);
   });
 
+  // ---- profile pictures: fall back to initials when there is no picture ----
+  document.addEventListener('error', function (e) {
+    var t = e.target;
+    if (t && t.tagName === 'IMG' && t.parentNode && t.parentNode.classList && t.parentNode.classList.contains('avatar')) t.remove();
+  }, true);
+  $$('.avatar img').forEach(function (im) { if (im.complete && im.naturalWidth === 0) im.remove(); });
+
+  // ---- choose a profile picture: crop to a square and shrink in the browser, then upload ----
+  $$('[data-avatar-pick]').forEach(function (inp) {
+    inp.addEventListener('change', function () {
+      var file = inp.files && inp.files[0]; if (!file) return;
+      if (!/^image\//.test(file.type)) { alert('Alege o imagine (JPG, PNG).'); return; }
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var S = 320, c = document.createElement('canvas'); c.width = S; c.height = S;
+        var x = c.getContext('2d'), side = Math.min(img.naturalWidth, img.naturalHeight);
+        x.fillStyle = '#fff'; x.fillRect(0, 0, S, S);
+        x.imageSmoothingQuality = 'high';
+        x.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, S, S);
+        URL.revokeObjectURL(url);
+        var form = inp.closest('form');
+        form.querySelector('[data-avatar-value]').value = c.toDataURL('image/jpeg', 0.88);
+        form.submit();
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); alert('Imaginea nu a putut fi citită.'); };
+      img.src = url;
+    });
+  });
+
   // ---- click to copy ----
   $$('[data-copy]').forEach(function (el) {
     el.title = 'Click pentru copiere';

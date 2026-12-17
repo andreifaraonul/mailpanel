@@ -5,9 +5,10 @@ import sqlite3
 import subprocess
 from functools import wraps
 
-from flask import Blueprint, render_template, request, session, redirect, url_for, flash, abort
+from flask import Response, Blueprint, render_template, request, session, redirect, url_for, flash, abort
 
 import autoreply as ar
+import avatars
 import dnscheck
 from common import (get_db, cfg, hash_password, verify_password, rate_limited, record_fail, run_helper,
                     password_problem, normalize_domain, valid_local, EMAIL_RE, new_csrf, MAILBOX_STATUS,
@@ -198,7 +199,8 @@ def domain(did):
     db = get_db()
     mailboxes = db.execute('SELECT * FROM mailboxes WHERE domain_id=? ORDER BY local_part', (did,)).fetchall()
     aliases = db.execute('SELECT * FROM aliases WHERE domain_id=? ORDER BY source', (did,)).fetchall()
-    return render_template('admin_domain.html', d=d, mailboxes=mailboxes, aliases=aliases,
+    avs = avatars.versions(db, [r['email'] for r in mailboxes])
+    return render_template('admin_domain.html', d=d, mailboxes=mailboxes, aliases=aliases, avs=avs,
                            records=dns_records(d['name'], dkim_value(d['name'])),
                            extra=dns_records_extra(d['name']),
                            dns=dnscheck.load(d['dns_status']), usage=quota_usage(), c=cfg())
@@ -262,6 +264,7 @@ def domain_delete(did):
     for m in db.execute('SELECT email FROM mailboxes WHERE domain_id=?', (did,)).fetchall():
         run_helper('kick', m['email'])
     db.execute('DELETE FROM aliases WHERE domain_id=?', (did,))
+    db.execute('DELETE FROM avatars WHERE email IN (SELECT email FROM mailboxes WHERE domain_id=?)', (did,))
     db.execute('DELETE FROM mailboxes WHERE domain_id=?', (did,))
     db.execute('DELETE FROM domains WHERE id=?', (did,))
     db.commit()
@@ -304,6 +307,7 @@ def delete_mailboxes(rows):
     db = get_db()
     for m in rows:
         run_helper('kick', m['email'])
+        db.execute('DELETE FROM avatars WHERE email=?', (m['email'],))
         db.execute('DELETE FROM mailboxes WHERE id=?', (m['id'],))
     db.commit()
     errors = []
@@ -359,6 +363,18 @@ def get_mailbox(mid):
 def mailbox_edit(mid):
     m = get_mailbox(mid)
     db = get_db()
+    if request.method == 'POST' and request.form.get('op') in ('avatar', 'avatar_delete'):
+        if request.form.get('op') == 'avatar':
+            val, err = avatars.parse_upload(request.form.get('avatar', ''))
+            if err:
+                flash(err, 'error')
+            else:
+                avatars.save_own(db, m['email'], *val)
+                flash('Poza de profil pentru %s a fost salvată.' % m['email'], 'ok')
+        else:
+            avatars.delete_own(db, m['email'])
+            flash('Poza de profil pentru %s a fost ștearsă.' % m['email'], 'ok')
+        return redirect(url_for('admin.mailbox_edit', mid=mid))
     if request.method == 'POST' and request.form.get('op') == 'autoreply':
         values, err = ar.parse(request.form, m['email'])
         if err:
@@ -387,7 +403,21 @@ def mailbox_edit(mid):
             run_helper('kick', m['email'])
         flash('Adresa %s a fost actualizată%s.' % (m['email'], ', iar parola a fost schimbată' if pw else ''), 'ok')
         return redirect(url_for('admin.domain', did=m['domain_id']) + '#mailboxes')
-    return render_template('admin_mailbox.html', m=m, cfg_host=cfg().get('hostname', ''), st=ar.state(m))
+    return render_template('admin_mailbox.html', m=m, cfg_host=cfg().get('hostname', ''), st=ar.state(m),
+                           avs=avatars.versions(db, [m['email']]))
+
+
+@bp.route('/mailboxes/<int:mid>/avatar')
+@admin_required
+def mailbox_avatar(mid):
+    m = get_mailbox(mid)
+    own = avatars.get_own(get_db(), m['email'])
+    if not own:
+        return Response(status=404)
+    resp = Response(own[1], mimetype=own[0])
+    resp.headers['Cache-Control'] = 'private, max-age=2592000'
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    return resp
 
 
 @bp.route('/mailboxes/<int:mid>/status', methods=['POST'])
@@ -446,7 +476,8 @@ def mailboxes():
         sql += ' AND m.status=?'
         args.append(st)
     rows = get_db().execute(sql + ' ORDER BY d.name, m.local_part', args).fetchall()
-    return render_template('admin_mailboxes.html', rows=rows, q=q, st=st, usage=quota_usage())
+    return render_template('admin_mailboxes.html', rows=rows, q=q, st=st, usage=quota_usage(),
+                           avs=avatars.versions(get_db(), [r['email'] for r in rows]))
 
 
 # ---------------- auto-replies (all mailboxes) ----------------
@@ -509,13 +540,29 @@ def alias_add(did):
     if db.execute('SELECT 1 FROM mailboxes WHERE email=?', (source,)).fetchone() and source not in dests:
         dests.insert(0, source)
     try:
-        db.execute('INSERT INTO aliases (domain_id, source, destination) VALUES (?,?,?)',
-                   (did, source, ', '.join(dict.fromkeys(dests))))
+        db.execute('INSERT INTO aliases (domain_id, source, destination, name) VALUES (?,?,?,?)',
+                   (did, source, ', '.join(dict.fromkeys(dests)), clean_name(request.form.get('name', ''))))
         db.commit()
         flash('Redirecționarea %s a fost creată.' % ('catch-all ' + source if source.startswith('@') else source), 'ok')
     except sqlite3.IntegrityError:
         flash('Redirecționarea %s există deja.' % source, 'error')
     return redirect(back)
+
+
+def clean_name(v):
+    return ' '.join((v or '').replace('"', '').replace('<', '').replace('>', '').split())[:80]
+
+
+@bp.route('/aliases/<int:aid>/name', methods=['POST'])
+@admin_required
+def alias_name(aid):
+    db = get_db()
+    a = db.execute('SELECT * FROM aliases WHERE id=?', (aid,)).fetchone() or abort(404)
+    name = clean_name(request.form.get('name', ''))
+    db.execute('UPDATE aliases SET name=? WHERE id=?', (name, aid))
+    db.commit()
+    flash(('Numele pentru %s este acum „%s”.' % (a['source'], name)) if name else 'Numele pentru %s a fost șters.' % a['source'], 'ok')
+    return redirect(url_for('admin.domain', did=a['domain_id']) + '#aliases')
 
 
 @bp.route('/aliases/<int:aid>/toggle', methods=['POST'])

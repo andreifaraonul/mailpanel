@@ -1,4 +1,5 @@
 {% extends 'wm_base.html' %}
+{% from '_ui.html' import av with context %}
 {% block title %}{{ m.subject }} · Webmail{% endblock %}
 {% block main %}
 <div class="read">
@@ -24,10 +25,11 @@
   </div>
   <h1 class="subject">{{ m.subject }}</h1>
   <div class="meta">
-    <div class="avatar">{{ (m.from|replace('"', '')|trim)[:1] or '?' }}</div>
+    {{ av(m.av_initial, m.av_color, m.avatar) }}
     <div class="who-text">
       <b>{{ m.from }}</b>
       <div>către {{ m.to }}{% if m.cc %} · cc {{ m.cc }}{% endif %}</div>
+      {% if m.via %}<div class="via-line">{{ icon('forward', 'sm') }} primit prin <b>{{ m.via.name }}</b>{% if m.via.name != m.via.address %} &lt;{{ m.via.address }}&gt;{% endif %}</div>{% endif %}
     </div>
     <span class="muted small nowrap">{{ m.date_full }}</span>
   </div>

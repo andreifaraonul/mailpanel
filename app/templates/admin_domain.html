@@ -112,16 +112,18 @@
     <div class="addr"><input name="source" placeholder="contact (sau * = orice)"><span>@{{ d.name }}</span></div>
     <span class="muted">{{ icon('arrow-right') }}</span>
     <input name="destination" class="grow" placeholder="ion@{{ d.name }}, altcineva@gmail.com" required>
+    <input name="name" placeholder="Nume (ex: Contact Firma)" maxlength="80" style="width:200px" title="Numele afișat la mesajele primite prin această adresă și când se trimite de pe ea">
     <button class="btn primary">{{ icon('plus') }} Adaugă</button>
   </form>
   {% if aliases %}
   <div class="table-wrap">
   <table class="table">
-    <thead><tr><th>De la</th><th>Trimite către</th><th>Status</th><th></th></tr></thead>
+    <thead><tr><th>De la</th><th>Nume afișat</th><th>Trimite către</th><th>Status</th><th></th></tr></thead>
     <tbody>
     {% for a in aliases %}
       <tr>
         <td><div class="cell-main"><div class="ic">{{ icon('forward') }}</div><b>{{ ('* (orice adresă) ' ~ a.source) if a.source.startswith('@') else a.source }}</b></div></td>
+        <td><form method="post" action="{{ url_for('admin.alias_name', aid=a.id) }}" class="alias-name">{{ csrf_field() }}<input name="name" value="{{ a.name }}" placeholder="fără nume" maxlength="80" aria-label="Nume afișat"><button class="btn sm icon" title="Salvează numele">{{ icon('check', 'sm') }}</button></form></td>
         <td>{{ a.destination }}</td>
         <td>{% if a.active %}<span class="pill ok">activă</span>{% else %}<span class="pill warn">oprită</span>{% endif %}</td>
         <td class="right"><div class="row-actions">

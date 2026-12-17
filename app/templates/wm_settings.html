@@ -1,4 +1,5 @@
 {% extends 'wm_base.html' %}
+{% from '_ui.html' import av with context %}
 {% block title %}Setări · Webmail{% endblock %}
 {% block main %}
 <div class="wm-head"><h1>Setări</h1></div>
@@ -9,6 +10,37 @@
     <label>Nume afișat (apare la destinatari)<input name="name" value="{{ row.name if row else '' }}"></label>
     <label>Semnătură<textarea name="signature" rows="4">{{ row.signature if row else '' }}</textarea></label>
     <div><button class="btn primary">{{ icon('check') }} Salvează</button></div>
+  </form>
+</section>
+<section class="card" id="avatar">
+  <div class="card-head"><h2><span class="ic">{{ icon('user') }}</span> Poză de profil</h2></div>
+  <div class="avatar-edit">
+    {{ av((me_name or me)[:1]|upper, me_color, me_avatar, 'xl') }}
+    <div class="stack">
+      <form method="post" data-avatar-form>{{ csrf_field() }}<input type="hidden" name="op" value="avatar"><input type="hidden" name="avatar" data-avatar-value>
+        <label class="btn primary file-btn">{{ icon('image') }} {{ 'Schimbă poza' if has_avatar else 'Încarcă o poză' }}<input type="file" accept="image/*" data-avatar-pick></label>
+      </form>
+      {% if has_avatar %}<form method="post" data-confirm="Ștergi poza de profil?">{{ csrf_field() }}<input type="hidden" name="op" value="avatar_delete"><button class="btn ghost sm">{{ icon('trash', 'sm') }} Șterge poza</button></form>{% endif %}
+      <span class="muted small">JPG sau PNG; se decupează automat pătrat.</span>
+    </div>
+  </div>
+  <p class="muted small">Poza apare lângă mesajele tale la toți utilizatorii acestui server (webmail).</p>
+  <details class="hint">
+    <summary>{{ icon('info', 'sm') }} Cum apare poza și în Gmail, Outlook, iPhone?</summary>
+    <ol>
+      <li><b>Gmail</b> afișează poza doar dacă adresa are cont Google: intră pe <a href="https://accounts.google.com/signup" target="_blank" rel="noopener">accounts.google.com/signup</a>, alege <i>„Folosește adresa de email existentă”</i>, scrie <b>{{ me }}</b>, confirmă codul primit aici, apoi pune aceeași poză în contul Google. Mesajele tale sunt semnate DKIM, deci Gmail o va afișa.</li>
+      <li><b>Gravatar</b> (folosit de Outlook.com, Thunderbird, multe aplicații și site-uri): fă cont gratuit pe <a href="https://gravatar.com" target="_blank" rel="noopener">gravatar.com</a> cu adresa {{ me }} și încarcă poza.</li>
+      <li>Pentru <b>logo-ul firmei</b> la toate adresele domeniului există standardul BIMI (Gmail îl cere împreună cu un certificat VMC/CMC plătit).</li>
+    </ol>
+  </details>
+</section>
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('image') }}</span> Pozele expeditorilor</h2></div>
+  <form method="post">{{ csrf_field() }}<input type="hidden" name="op" value="remote_avatars">
+    <label class="switch-row">
+      <span class="switch"><input type="checkbox" name="on" value="1" {{ 'checked' if not row or row.remote_avatars }} data-autosubmit><i></i></span>
+      <span><b>Arată pozele expeditorilor</b><span class="muted small">Pentru expeditorii verificați (DKIM / SPF) se caută poza de profil (Gravatar), logo-ul oficial BIMI sau sigla firmei. Căutarea o face serverul, nu browserul tău. Mesajele neverificate au doar inițiala.</span></span>
+    </label>
   </form>
 </section>
 <section class="card">

@@ -3,3 +3,5 @@
 {% macro status_pill(STATUS, st) %}<span class="pill {{ STATUS[st][1] }}" title="{{ STATUS[st][2] }}">{{ STATUS[st][0] }}</span>{% endmacro %}
 
 {% macro empty(ic, text) %}<div class="empty">{{ icon(ic) }}<div>{{ text }}</div></div>{% endmacro %}
+
+{% macro av(initial, color, url='', cls='') %}<span class="avatar{{ ' ' ~ cls if cls }}" style="background:{{ color }}" aria-hidden="true">{{ initial }}{% if url %}<img src="{{ url }}" alt="" loading="lazy" decoding="async">{% endif %}</span>{% endmacro %}

@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-head"><div>
   <a class="crumb" href="{{ url_for('admin.domain', did=m.domain_id) }}#mailboxes">{{ icon('arrow-left', 'sm') }} {{ m.domain }}</a>
-  <div class="title-row"><div class="avatar" style="width:44px;height:44px;font-size:17px">{{ (m.name or m.email)[:1] }}</div><h1>{{ m.email }}</h1>
+  <div class="title-row"><div class="avatar" style="width:44px;height:44px;font-size:17px">{{ (m.name or m.email)[:1] }}{% if m.email in avs %}<img src="{{ url_for('admin.mailbox_avatar', mid=m.id, v=avs[m.email]) }}" alt="">{% endif %}</div><h1>{{ m.email }}</h1>
     <span class="pill {{ STATUS[m.status][1] }}">{{ STATUS[m.status][0] }}</span></div>
   <div class="sub">Creată la {{ m.created_at }}</div>
 </div></div>
@@ -34,6 +34,19 @@
 <section class="card">
   <div class="card-head"><h2><span class="ic">{{ icon('smartphone') }}</span> Conectare din aplicații de mail</h2></div>
   {{ connect_table(cfg_host, m.email, webmail_url()) }}
+</section>
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('user') }}</span> Poză de profil</h2></div>
+  <div class="avatar-edit">
+    <div class="avatar xl">{{ (m.name or m.email)[:1] }}{% if m.email in avs %}<img src="{{ url_for('admin.mailbox_avatar', mid=m.id, v=avs[m.email]) }}" alt="">{% endif %}</div>
+    <div class="stack">
+      <form method="post">{{ csrf_field() }}<input type="hidden" name="op" value="avatar"><input type="hidden" name="avatar" data-avatar-value>
+        <label class="btn primary file-btn">{{ icon('image') }} {{ 'Schimbă poza' if m.email in avs else 'Încarcă o poză' }}<input type="file" accept="image/*" data-avatar-pick></label>
+      </form>
+      {% if m.email in avs %}<form method="post" data-confirm="Ștergi poza de profil?">{{ csrf_field() }}<input type="hidden" name="op" value="avatar_delete"><button class="btn ghost sm">{{ icon('trash', 'sm') }} Șterge poza</button></form>{% endif %}
+      <span class="muted small">Apare în webmail lângă mesajele trimise de {{ m.email }}. Utilizatorul o poate schimba și singur din Setări.</span>
+    </div>
+  </div>
 </section>
 <section class="card danger-zone">
   <div class="card-head"><h2><span class="ic" style="background:var(--bad-soft);color:var(--bad)">{{ icon('trash') }}</span> Șterge adresa</h2></div>

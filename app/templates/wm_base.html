@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_ui.html' import theme_btn with context %}
+{% from '_ui.html' import theme_btn, av with context %}
 {% block bodyclass %}webmail{% endblock %}
 {% block body %}
 <div class="shell" data-poll="{{ url_for('webmail.api_state') }}">
@@ -25,7 +25,7 @@
         <div class="bar"><i style="width:{{ [quota.pct, 2]|max }}%"></i></div></div>
       {% endif %}
       <div class="who">
-        <div class="avatar">{{ (me or '?')[:1] }}</div>
+        <a href="{{ url_for('webmail.settings') }}#avatar" title="Poza de profil">{{ av((me_name or me or '?')[:1]|upper, me_color, me_avatar) }}</a>
         <div class="who-text"><b title="{{ me }}">{{ me }}</b><span>Conectat</span></div>
       </div>
       <div class="side-actions">
