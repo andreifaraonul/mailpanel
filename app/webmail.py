@@ -25,6 +25,7 @@ from flask import (Blueprint, render_template, request, session, redirect, url_f
 
 import autoreply as ar
 import msginfo
+import richtext
 from common import (CONFIG, cfg, get_db, hash_password, verify_password, rate_limited, record_fail,
                     password_problem, new_csrf, normalize_domain)
 
@@ -604,8 +605,11 @@ def body():
             if len(data) < 5 * 1024 * 1024:
                 h = h.replace('cid:' + cid, 'data:%s;base64,%s' % (part.get_content_type(),
                                                                     base64.b64encode(data).decode()))
+        designed = bool(re.search(r'(?i)bgcolor\s*=|background(-color)?\s*:\s*(?!transparent|none|inherit|#fff\b|#ffffff|white)'
+                                  r'|<table[^>]*width\s*=\s*["\']?(?:[5-9]\d\d|100%)', h))
         doc = ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-               '<base target="_blank">%s</head><body class="html">%s</body></html>' % (style, h))
+               '<base target="_blank">%s</head><body class="html %s">%s</body></html>'
+               % (style, 'designed' if designed else 'simple', h))
     else:
         doc = ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
                '<base target="_blank">%s</head><body class="text"><div class="t">%s</div></body></html>'
@@ -631,6 +635,17 @@ pre{white-space:pre-wrap}
 .t p{margin:0 0 .9em}
 blockquote,.gmail_quote{margin:.6em 0;padding:.1em 0 .1em 14px;border-left:3px solid #c7d2fe;color:#4b5563}
 blockquote blockquote{border-left-color:#e5e7eb}
+body::after{content:"";display:table;clear:both}
+/* dark theme (class set by the webmail page; designed newsletters keep their own light design) */
+html.dark{color-scheme:dark}
+html.dark body.text,html.dark body.simple{background:#111622;color:#dbe2ee}
+html.dark body.simple a,html.dark body.text a{color:#a5b4fc!important}
+html.dark body.simple blockquote,html.dark body.text blockquote,html.dark .gmail_quote{border-left-color:#4f46e5;color:#b6c0d2}
+html.dark body.simple blockquote blockquote,html.dark body.text blockquote blockquote{border-left-color:#334155}
+html.dark .sig,html.dark .mp-signature{color:#8f9bb3;border-top-color:#273044}
+html.dark details.q>summary{background:#1e1b4b;color:#c7d2fe}
+html.dark body.simple hr{border-color:#334155}
+html.dark body.simple img{opacity:.92}
 details.q{margin:.4em 0}
 details.q>summary{display:inline-block;cursor:pointer;list-style:none;padding:0 10px;border-radius:99px;
   background:#eef2ff;color:#4f46e5;font-size:12px;font-weight:600;line-height:20px;letter-spacing:.1em}
@@ -764,19 +779,26 @@ def compose():
     mode = request.args.get('mode', '')
     f = request.args.get('f', 'INBOX')
     uid = request.args.get('uid', type=int)
-    d = {'to': request.args.get('to', ''), 'cc': '', 'bcc': '', 'subject': '', 'body': '',
+    d = {'to': request.args.get('to', ''), 'cc': '', 'bcc': '', 'subject': '', 'body': '', 'html': '',
          'in_reply_to': '', 'references': '', 'mode': mode, 'f': f, 'uid': uid or '', 'fwd': []}
     sig_block = ('\n\n-- \n' + sig) if sig else ''
+    sig_html = ('<p><br></p><div class="mp-signature">-- <br>%s</div>' % richtext.text_to_html(sig)) if sig else ''
     if mode in ('reply', 'replyall', 'forward') and uid:
         raw, _ = g.mb.fetch(f, uid)
         msg = PARSER.parsebytes(raw)
         info = message_info(msg)
         orig = info['parts']['text'] or html_to_text(info['parts']['html'])
+        orig_html = (richtext.sanitize(richtext.body_of(info['parts']['html'])) if info['parts']['html']
+                     else richtext.text_to_html(info['parts']['text'] or ''))
         subj = info['subject']
         if mode == 'forward':
             d['subject'] = subj if re.match(r'(?i)^fwd?:', subj) else 'Fwd: ' + subj
             d['body'] = '%s\n\n---------- Mesaj redirecționat ----------\nDe la: %s\nData: %s\nSubiect: %s\nCătre: %s\n\n%s' % (
                 sig_block, info['from'], info['date_full'], subj, info['to'], orig)
+            e = html.escape
+            d['html'] = ('<p><br></p>%s<br><div class="gmail_quote">---------- Mesaj redirecționat ----------<br>'
+                         'De la: %s<br>Data: %s<br>Subiect: %s<br>Către: %s<br><br>%s</div>'
+                         % (sig_html, e(info['from']), e(info['date_full']), e(subj), e(info['to']), orig_html))
             d['fwd'] = info['attachments']
         else:
             d['subject'] = subj if re.match(r'(?i)^re:', subj) else 'Re: ' + subj
@@ -793,15 +815,27 @@ def compose():
             d['in_reply_to'] = mid
             d['references'] = (hget(msg, 'References') + ' ' + mid).strip()
             quoted = '\n'.join('> ' + line for line in orig.splitlines())
-            d['body'] = '%s\n\nPe %s, %s a scris:\n%s' % (sig_block, info['date_full'], info['from'], quoted)
+            said = ('Pe %s, %s a scris:' % (html.escape(info['date_full']), html.escape(info['from']))
+                    if info['date_full'] else '%s a scris:' % html.escape(info['from']))
+            d['body'] = '%s\n\n%s\n%s' % (sig_block, html.unescape(said), quoted)
+            d['html'] = ('<p><br></p>%s<br><div class="gmail_quote"><div>%s</div>'
+                         '<blockquote class="gmail_quote" style="margin:0 0 0 .8ex;border-left:2px solid #c7d2fe;'
+                         'padding-left:1ex;color:#4b5563">%s</blockquote></div>'
+                         % (sig_html, said, orig_html))
     else:
         d['body'] = sig_block
+        d['html'] = sig_html
     return render_template('wm_compose.html', d=d, **sidebar(None))
 
 def send(row):
     me, pw = credentials()
     form = request.form
-    d = {k: form.get(k, '') for k in ('to', 'cc', 'bcc', 'subject', 'body', 'in_reply_to', 'references', 'mode', 'f', 'uid')}
+    d = {k: form.get(k, '') for k in ('to', 'cc', 'bcc', 'subject', 'body', 'html', 'in_reply_to', 'references',
+                                       'mode', 'f', 'uid')}
+    d['html'] = richtext.sanitize(d['html'])
+    is_html = form.get('format') == 'html' and d['html'].strip() != ''
+    if not is_html:
+        d['html'] = richtext.text_to_html(d['body'])
     d['fwd'] = []
     save_draft = bool(form.get('save_draft'))
     rcpts = list(dict.fromkeys(a for _, a in addrs(d['to'], d['cc'], d['bcc']) if '@' in a))
@@ -822,7 +856,19 @@ def send(row):
         m['In-Reply-To'] = d['in_reply_to']
         m['References'] = d['references'] or d['in_reply_to']
     m['User-Agent'] = 'MailPanel Webmail'
-    m.set_content(d['body'].replace('\r\n', '\n'))
+    if is_html:
+        clean = d['html']
+        dom = me.split('@', 1)[1]
+        markup, images = richtext.extract_images(clean, lambda: make_msgid(domain=dom)[1:-1])
+        m.set_content(richtext.to_text(clean))
+        m.add_alternative(richtext.WRAP % markup, subtype='html')
+        if images:
+            html_part = m.get_payload()[1]
+            for cid, subtype, data in images:
+                html_part.add_related(data, 'image', subtype, cid='<%s>' % cid, disposition='inline',
+                                      filename='imagine-%s.%s' % (cid.split('@')[0][-6:], 'jpg' if subtype == 'jpeg' else subtype))
+    else:
+        m.set_content(d['body'].replace('\r\n', '\n'))
 
     def attach(data, ctype, filename):
         maintype, _, subtype = (ctype or 'application/octet-stream').partition('/')

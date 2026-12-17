@@ -382,3 +382,40 @@ code.wrap,.wrap{overflow-wrap:anywhere;white-space:normal}
 @media (max-width:720px){.origin{padding:10px 14px 0}.frame-wrap{padding:12px 10px 24px}}
 .logbox{max-height:260px;overflow:auto;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.5;white-space:pre-wrap;margin:8px 0 0}
 .actions .inline{display:inline-flex}
+
+/* ---- message body frame: dark-aware ---- */
+.body-frame{transition:opacity .15s}
+.body-frame.pending{opacity:0;animation:mp-reveal 0s 2s forwards}
+@keyframes mp-reveal{to{opacity:1}}
+[data-theme=dark] .body-frame{background:var(--surface);box-shadow:none}
+[data-theme=dark] .body-frame.designed{background:#fff}
+/* ---- rich text editor (compose) ---- */
+.rte{display:flex;flex-direction:column;flex:1;min-height:0}
+.rte-bar{display:flex;flex-wrap:wrap;align-items:center;gap:2px;padding:6px 10px;border-bottom:1px solid var(--border);background:var(--surface-2);position:sticky;top:0;z-index:2}
+.rte-bar button,.rte-bar .rte-btn,.rte-bar .rte-color{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:32px;min-width:32px;padding:0 7px;border:0;border-radius:8px;background:transparent;color:var(--text-2);cursor:pointer;font:inherit;font-size:12.5px;font-weight:550;position:relative;margin:0}
+.rte-bar button:hover,.rte-bar .rte-btn:hover,.rte-bar .rte-color:hover{background:var(--hover);color:var(--text)}
+.rte-bar button.on{background:var(--primary-soft);color:var(--primary)}
+.rte-bar select{height:32px;padding:0 8px;border-radius:8px;font-size:12.5px;width:auto;background:transparent;border-color:transparent;cursor:pointer}
+.rte-bar select:hover{background:var(--hover)}
+.rte-bar .spacer{flex:1}
+.rte-sep{width:1px;height:20px;background:var(--border-2);margin:0 5px}
+.rte-color{flex-direction:column;gap:0!important}
+.rte-color svg.i{margin-top:-2px}
+.rte-color i{display:block;width:16px;height:3px;border-radius:2px;margin-top:-1px}
+.rte-color input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;padding:0;margin:0;border:0}
+.rte-area{flex:1;min-height:300px;padding:18px 20px;outline:none;line-height:1.6;font-size:14.5px;color:var(--text);overflow-wrap:anywhere;cursor:text}
+.rte-area:empty:before,.rte-area.blank:before{content:attr(data-placeholder);color:var(--muted);pointer-events:none;position:absolute}
+.rte-area p{margin:0}
+.rte-area img{max-width:100%;height:auto;border-radius:6px}
+.rte-area a{color:var(--primary)}
+.rte-area blockquote,.rte-area .gmail_quote{margin:.6em 0;padding:.1em 0 .1em 14px;border-left:3px solid var(--primary);color:var(--text-2)}
+.rte-area .gmail_attr{color:var(--muted);font-size:13px;margin:12px 0 4px}
+.rte-area .mp-signature{color:var(--muted);font-size:13.5px}
+[data-theme=dark] .rte-area .gmail_quote,[data-theme=dark] .rte-area .gmail_quote *{color:var(--text-2)!important;background-color:transparent!important;border-color:var(--border-2)!important}
+[data-theme=dark] .rte-area .gmail_quote a{color:var(--primary)!important}
+[data-theme=dark] .rte-area>blockquote.gmail_quote,[data-theme=dark] .rte-area .gmail_quote>blockquote{border-left-color:var(--primary)!important}
+.rte-area ul,.rte-area ol{padding-left:26px;margin:.3em 0}
+.rte.plain .rte-bar>*:not(.rte-mode):not(.spacer){display:none}
+.rte.plain .rte-area{display:none}
+.compose textarea[data-rte-text]{flex:1;min-height:300px;border:0;border-radius:0;box-shadow:none!important;padding:18px 20px;background:transparent;resize:none;font-size:14.5px;line-height:1.6}
+@media (max-width:720px){.rte-bar{padding:4px 6px}.rte-sep{display:none}.rte-mode span{display:none}}

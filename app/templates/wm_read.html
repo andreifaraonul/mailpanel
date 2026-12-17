@@ -43,7 +43,7 @@
   </div>
   {% endif %}
   <div class="frame-wrap">
-    <iframe class="body-frame" title="Conținutul mesajului" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" scrolling="no" src="{{ url_for('webmail.body', f=folder, uid=uid, img='1' if img else '0') }}"></iframe>
+    <iframe class="body-frame pending" title="Conținutul mesajului" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" scrolling="no" src="{{ url_for('webmail.body', f=folder, uid=uid, img='1' if img else '0') }}"></iframe>
   </div>
 </div>
 {% endblock %}

@@ -14,7 +14,41 @@
       <div class="cfield"><label>Bcc</label><input name="bcc" value="{{ d.bcc }}"></div>
     </div>
     <div class="cfield"><label>Subiect</label><input name="subject" value="{{ d.subject }}" placeholder="Subiectul mesajului"></div>
-    <textarea name="body" rows="18" {{ 'autofocus' if d.to }} data-caret-top placeholder="Scrie mesajul…">{{ d.body }}</textarea>
+    <input type="hidden" name="format" value="html" data-rte-format>
+    <input type="hidden" name="html" data-rte-html>
+    <div class="rte" data-rte>
+      <div class="rte-bar" role="toolbar" aria-label="Formatare">
+        <button type="button" data-cmd="undo" title="Anulează (Ctrl+Z)">{{ icon('undo', 'sm') }}</button>
+        <button type="button" data-cmd="redo" title="Refă (Ctrl+Y)">{{ icon('redo', 'sm') }}</button>
+        <span class="rte-sep"></span>
+        <select data-cmd="fontSize" title="Mărime text" aria-label="Mărime text">
+          <option value="2">Mic</option><option value="3" selected>Normal</option><option value="5">Mare</option><option value="6">Foarte mare</option>
+        </select>
+        <span class="rte-sep"></span>
+        <button type="button" data-cmd="bold" title="Îngroșat (Ctrl+B)">{{ icon('bold', 'sm') }}</button>
+        <button type="button" data-cmd="italic" title="Cursiv (Ctrl+I)">{{ icon('italic', 'sm') }}</button>
+        <button type="button" data-cmd="underline" title="Subliniat (Ctrl+U)">{{ icon('underline', 'sm') }}</button>
+        <button type="button" data-cmd="strikeThrough" title="Tăiat">{{ icon('strike', 'sm') }}</button>
+        <label class="rte-color" title="Culoare text">{{ icon('text-color', 'sm') }}<i style="background:#d93025"></i><input type="color" value="#d93025" data-cmd="foreColor"></label>
+        <label class="rte-color" title="Evidențiere">{{ icon('highlighter', 'sm') }}<i style="background:#fde047"></i><input type="color" value="#fde047" data-cmd="hiliteColor"></label>
+        <span class="rte-sep"></span>
+        <button type="button" data-cmd="justifyLeft" title="Aliniere stânga">{{ icon('align-left', 'sm') }}</button>
+        <button type="button" data-cmd="justifyCenter" title="Centrat">{{ icon('align-center', 'sm') }}</button>
+        <button type="button" data-cmd="justifyRight" title="Aliniere dreapta">{{ icon('align-right', 'sm') }}</button>
+        <span class="rte-sep"></span>
+        <button type="button" data-cmd="insertUnorderedList" title="Listă cu puncte">{{ icon('list', 'sm') }}</button>
+        <button type="button" data-cmd="insertOrderedList" title="Listă numerotată">{{ icon('list-ordered', 'sm') }}</button>
+        <button type="button" data-cmd="quote" title="Citat">{{ icon('quote', 'sm') }}</button>
+        <span class="rte-sep"></span>
+        <button type="button" data-cmd="link" title="Inserează link (Ctrl+K)">{{ icon('link', 'sm') }}</button>
+        <label class="rte-btn" title="Inserează imagine în text">{{ icon('image', 'sm') }}<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" data-cmd="image" hidden></label>
+        <button type="button" data-cmd="removeFormat" title="Șterge formatarea">{{ icon('eraser', 'sm') }}</button>
+        <span class="spacer"></span>
+        <button type="button" class="rte-mode" data-rte-toggle title="Comută între text formatat și text simplu">{{ icon('type', 'sm') }} <span>Text simplu</span></button>
+      </div>
+      <div class="rte-area" contenteditable="true" spellcheck="true" data-placeholder="Scrie mesajul…" {{ 'data-autofocus' if d.to }}>{{ d.html|safe }}</div>
+    </div>
+    <textarea name="body" rows="18" class="hidden" data-rte-text placeholder="Scrie mesajul…">{{ d.body }}</textarea>
     {% if d.fwd %}
     <div class="atts">{% for a in d.fwd %}<label class="att-chip"><input type="checkbox" name="fwd" value="{{ a.index }}" checked><span class="ic">{{ icon('paperclip', 'sm') }}</span><span>{{ a.filename }} <span class="muted small">{{ a.size|size }}</span></span></label>{% endfor %}</div>
     {% endif %}

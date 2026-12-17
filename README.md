@@ -12,6 +12,8 @@ Server de mail complet, multi-domeniu, cu **webmail** și **panou de administrar
 - **Mesajele apar live**: lista și numărul de necitite se actualizează singure la câteva secunde, cu notificări pe desktop
 - **De unde a venit mesajul**: serverul și IP-ul expeditorului, criptarea TLS, traseul complet, verificare SPF / DKIM / DMARC și avertizare la mesaje care pot fi false
 - Mesajele text se afișează curat: linkuri clickabile, textul citat strâns, semnătura estompată
+- **Mesaje HTML ca în Gmail**: editor cu text îngroșat / cursiv / subliniat, culori, mărimi, liste, aliniere, citat, linkuri și imagini în text (lipite, trase sau alese din calculator); se poate trece oricând la text simplu
+- Tema întunecată se aplică și mesajelor: textul închis la culoare e luminat automat, iar newsletterele cu design propriu rămân neschimbate
 - **Răspuns automat** (concediu / absență) cu perioadă de început și sfârșit, setat de fiecare utilizator din webmail sau de admin din panou
 - **Redirecționare automată** a mailurilor primite către alte adrese (cu sau fără copie păstrată)
 - Merge cu orice aplicație: Outlook, Thunderbird, Apple Mail, Gmail, telefon (**IMAP**, **POP3**, **SMTP**, **ManageSieve**)
