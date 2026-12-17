@@ -1,4 +1,5 @@
 {% extends 'admin_base.html' %}
+{% from '_autoreply.html' import autoreply_form, connect_table with context %}
 {% block title %}{{ m.email }} · {{ panel_name() }}{% endblock %}
 {% block content %}
 <div class="page-head"><div>
@@ -31,13 +32,8 @@
 </section>
 <div>
 <section class="card">
-  <div class="card-head"><h2><span class="ic">{{ icon('info') }}</span> Setări pentru client de mail</h2></div>
-  <dl class="kv">
-    <dt>Utilizator</dt><dd><code class="copy" data-copy>{{ m.email }}</code></dd>
-    <dt>IMAP</dt><dd>{{ cfg_host }} · 993 · SSL</dd>
-    <dt>SMTP</dt><dd>{{ cfg_host }} · 465 SSL / 587 STARTTLS</dd>
-    <dt>Webmail</dt><dd><a href="{{ webmail_url() }}" target="_blank" rel="noopener">{{ webmail_url() }}</a></dd>
-  </dl>
+  <div class="card-head"><h2><span class="ic">{{ icon('smartphone') }}</span> Conectare din aplicații de mail</h2></div>
+  {{ connect_table(cfg_host, m.email, webmail_url()) }}
 </section>
 <section class="card danger-zone">
   <div class="card-head"><h2><span class="ic" style="background:var(--bad-soft);color:var(--bad)">{{ icon('trash') }}</span> Șterge adresa</h2></div>
@@ -48,5 +44,8 @@
   </form>
 </section>
 </div>
+</div>
+<div id="autoreply" class="grid2-gap">
+  {{ autoreply_form(m, st, url_for('admin.mailbox_edit', mid=m.id), 'acestei adrese') }}
 </div>
 {% endblock %}

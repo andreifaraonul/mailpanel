@@ -4,10 +4,12 @@ import html
 import imaplib
 import math
 import mimetypes
+import plistlib
 import re
 import smtplib
 import ssl
 import time
+import uuid
 from datetime import datetime
 from email import policy
 from email.message import EmailMessage
@@ -15,13 +17,15 @@ from email.parser import BytesParser
 from email.utils import formataddr, getaddresses, formatdate, make_msgid, parsedate_to_datetime
 from functools import wraps
 from urllib.parse import quote
+from xml.sax.saxutils import escape as xesc
 
 from cryptography.fernet import Fernet, InvalidToken
 from flask import (Blueprint, render_template, request, session, redirect, url_for, flash, g,
                    abort, Response)
 
-from common import (CONFIG, get_db, hash_password, verify_password, rate_limited, record_fail,
-                    password_problem, new_csrf)
+import autoreply as ar
+from common import (CONFIG, cfg, get_db, hash_password, verify_password, rate_limited, record_fail,
+                    password_problem, new_csrf, normalize_domain)
 
 bp = Blueprint('webmail', __name__)
 FERNET = Fernet(CONFIG['fernet_key'].encode())
@@ -433,7 +437,9 @@ def sidebar(current):
     for f in g.mb.folders():
         total, unseen = g.mb.status(f['raw'])
         folders.append(dict(f, unseen=unseen, total=total))
-    return {'folders': folders, 'quota': g.mb.quota(), 'cur': current, 'me': session.get('wm_user')}
+    row = my_row()
+    return {'folders': folders, 'quota': g.mb.quota(), 'cur': current, 'me': session.get('wm_user'),
+            'ar_on': bool(row) and (ar.state(row)['on'] or bool(row['fwd_to']))}
 
 @bp.route('/')
 def index():
@@ -753,3 +759,126 @@ def settings():
                 flash('Dosar șters.' if typ == 'OK' else 'Dosarul nu a putut fi șters.', 'ok' if typ == 'OK' else 'error')
         return redirect(url_for('webmail.settings'))
     return render_template('wm_settings.html', row=row, **sidebar(None))
+
+
+# ---------- auto-reply / forwarding ----------
+@bp.route('/autoreply', methods=['GET', 'POST'])
+@login_required
+def autoreply():
+    row = my_row()
+    if not row:
+        abort(404)
+    if request.method == 'POST':
+        values, err = ar.parse(request.form, row['email'])
+        if err:
+            flash(err, 'error')
+            merged = dict(row)
+            merged.update(values)
+            merged['fwd_to'] = ' '.join(request.form.get('fwd_to', '').split())
+            return render_template('wm_autoreply.html', row=merged, st=ar.state(row), **sidebar('_autoreply'))
+        ok, out = ar.save(get_db(), row['id'], row['email'], values)
+        if ok:
+            flash('Setările au fost salvate.' + (' Răspunsul automat este pornit.' if values['ar_enabled'] else ''), 'ok')
+        else:
+            flash('Setările s-au salvat, dar filtrul nu a putut fi activat: %s' % out, 'error')
+        return redirect(url_for('webmail.autoreply'))
+    return render_template('wm_autoreply.html', row=row, st=ar.state(row), **sidebar('_autoreply'))
+
+
+# ---------- connecting other mail apps ----------
+def mail_host():
+    return cfg().get('hostname') or request.host.split(':')[0]
+
+
+@bp.route('/connect')
+@login_required
+def connect():
+    return render_template('wm_connect.html', host=mail_host(), **sidebar('_connect'))
+
+
+@bp.route('/connect/profile.mobileconfig')
+@login_required
+def mobileconfig():
+    me = session['wm_user']
+    row = my_row()
+    host = mail_host()
+    ident = 'mailpanel.' + '.'.join(reversed(host.split('.')))
+    acct = {
+        'EmailAccountDescription': me, 'EmailAccountName': (row['name'] if row else '') or me,
+        'EmailAccountType': 'EmailTypeIMAP', 'EmailAddress': me,
+        'IncomingMailServerAuthentication': 'EmailAuthPassword', 'IncomingMailServerHostName': host,
+        'IncomingMailServerPortNumber': 993, 'IncomingMailServerUseSSL': True, 'IncomingMailServerUsername': me,
+        'OutgoingMailServerAuthentication': 'EmailAuthPassword', 'OutgoingMailServerHostName': host,
+        'OutgoingMailServerPortNumber': 465, 'OutgoingMailServerUseSSL': True, 'OutgoingMailServerUsername': me,
+        'OutgoingPasswordSameAsIncomingPassword': True,
+        'PayloadDescription': 'Cont de email ' + me, 'PayloadDisplayName': me,
+        'PayloadIdentifier': ident + '.account.' + me, 'PayloadType': 'com.apple.mail.managed',
+        'PayloadUUID': str(uuid.uuid5(uuid.NAMESPACE_URL, 'mailpanel-account:' + me)).upper(), 'PayloadVersion': 1,
+        'PreventAppSheet': False, 'PreventMove': False, 'SMIMEEnabled': False,
+    }
+    prof = {
+        'PayloadContent': [acct], 'PayloadDescription': 'Configurează automat adresa ' + me,
+        'PayloadDisplayName': 'Email ' + me, 'PayloadIdentifier': ident + '.' + me,
+        'PayloadOrganization': me.split('@', 1)[1], 'PayloadRemovalDisallowed': False,
+        'PayloadType': 'Configuration',
+        'PayloadUUID': str(uuid.uuid5(uuid.NAMESPACE_URL, 'mailpanel-profile:' + me)).upper(), 'PayloadVersion': 1,
+    }
+    resp = Response(plistlib.dumps(prof), mimetype='application/x-apple-aspen-config')
+    resp.headers['Content-Disposition'] = 'attachment; filename="%s.mobileconfig"' % me.replace('@', '_at_')
+    return resp
+
+
+def _domain_from(email):
+    email = (email or '').strip().lower()
+    dom = normalize_domain(email.split('@', 1)[1]) if '@' in email else None
+    if not dom:
+        h = request.host.split(':')[0].lower()
+        for p in ('autoconfig.', 'autodiscover.'):
+            if h.startswith(p):
+                h = h[len(p):]
+        dom = normalize_domain(h)
+    return dom or mail_host()
+
+
+@bp.route('/mail/config-v1.1.xml')
+@bp.route('/.well-known/autoconfig/mail/config-v1.1.xml')
+def autoconfig():
+    """Thunderbird / K-9 / FairEmail auto-configuration."""
+    dom, host = xesc(_domain_from(request.args.get('emailaddress'))), xesc(mail_host())
+
+    def srv(kind, tag, port, sock):
+        return ('    <%sServer type="%s"><hostname>%s</hostname><port>%d</port><socketType>%s</socketType>'
+                '<username>%%EMAILADDRESS%%</username><authentication>password-cleartext</authentication></%sServer>\n'
+                % (tag, kind, host, port, sock, tag))
+    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<clientConfig version="1.1">\n'
+           '  <emailProvider id="%s">\n    <domain>%s</domain>\n    <displayName>%s</displayName>\n'
+           '    <displayShortName>%s</displayShortName>\n' % (dom, dom, dom, dom)
+           + srv('imap', 'incoming', 993, 'SSL') + srv('imap', 'incoming', 143, 'STARTTLS')
+           + srv('pop3', 'incoming', 995, 'SSL') + srv('pop3', 'incoming', 110, 'STARTTLS')
+           + srv('smtp', 'outgoing', 465, 'SSL') + srv('smtp', 'outgoing', 587, 'STARTTLS')
+           + '  </emailProvider>\n</clientConfig>\n')
+    return Response(xml, mimetype='application/xml')
+
+
+@bp.route('/autodiscover/autodiscover.xml', methods=['GET', 'POST'])
+@bp.route('/Autodiscover/Autodiscover.xml', methods=['GET', 'POST'])
+def autodiscover():
+    """Outlook (POX autodiscover)."""
+    body = request.get_data(as_text=True)[:10000] if request.method == 'POST' else ''
+    m = re.search(r'<EMailAddress>\s*([^<\s]+)\s*</EMailAddress>', body, re.I)
+    email = (m.group(1) if m else request.args.get('email', '')).strip().lower()
+    if not re.match(r'^[a-z0-9._+-]+@[a-z0-9.-]+$', email):
+        email = ''
+    host = xesc(mail_host())
+
+    def proto(kind, port):
+        return ('      <Protocol><Type>%s</Type><Server>%s</Server><Port>%d</Port><DomainRequired>off</DomainRequired>'
+                '<LoginName>%s</LoginName><SPA>off</SPA><SSL>on</SSL><AuthRequired>on</AuthRequired></Protocol>\n'
+                % (kind, host, port, xesc(email)))
+    xml = ('<?xml version="1.0" encoding="utf-8"?>\n'
+           '<Autodiscover xmlns="http://schemas.microsoft.com/exchange/autodiscover/responseschema/2006">\n'
+           '  <Response xmlns="http://schemas.microsoft.com/exchange/autodiscover/outlook/responseschema/2006a">\n'
+           '    <Account>\n      <AccountType>email</AccountType>\n      <Action>settings</Action>\n'
+           + proto('IMAP', 993) + proto('POP3', 995) + proto('SMTP', 465)
+           + '    </Account>\n  </Response>\n</Autodiscover>\n')
+    return Response(xml, mimetype='application/xml')

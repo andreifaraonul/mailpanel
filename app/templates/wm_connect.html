@@ -1,0 +1,37 @@
+{% extends 'wm_base.html' %}
+{% from '_autoreply.html' import connect_table with context %}
+{% block title %}Conectare dispozitive · Webmail{% endblock %}
+{% block main %}
+<div class="wm-head"><h1>Conectare din alte aplicații</h1></div>
+<div class="page-pad">
+<p class="muted lead">Îți poți citi și trimite mailurile și din Outlook, Thunderbird, Apple Mail, Gmail sau orice aplicație de pe telefon. Majoritatea le configurează singure: introduci doar adresa <b>{{ me }}</b> și parola.</p>
+<div class="grid2">
+  <section class="card">
+    <div class="card-head"><h2><span class="ic">{{ icon('server') }}</span> Date de conectare</h2></div>
+    {{ connect_table(host, me, webmail_url()) }}
+  </section>
+  <div>
+    <section class="card">
+      <div class="card-head"><h2><span class="ic">{{ icon('smartphone') }}</span> iPhone, iPad și Mac</h2></div>
+      <p class="muted" style="margin-top:0">Descarcă profilul de configurare, apoi deschide-l: <b>Setări → Profil descărcat → Instalează</b> (pe Mac: <b>Setări sistem → Profiluri</b>). La final ți se cere parola.</p>
+      <a class="btn primary" href="{{ url_for('webmail.mobileconfig') }}">{{ icon('download') }} Descarcă profilul Apple</a>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2><span class="ic">{{ icon('monitor') }}</span> Pas cu pas</h2></div>
+      <div class="howto">
+        <details open><summary>{{ icon('chevron-right', 'sm') }} Outlook (Windows / Mac)</summary>
+          <ol><li>Fișier → <b>Adăugare cont</b>, scrie <b>{{ me }}</b>.</li><li>La „Opțiuni avansate” bifează <i>Configurare manuală</i> și alege <b>IMAP</b>.</li>
+          <li>Primire: <code>{{ host }}</code> port <b>993</b>, SSL/TLS. Trimitere: <code>{{ host }}</code> port <b>465</b>, SSL/TLS.</li><li>Introdu parola și apasă Conectare.</li></ol></details>
+        <details><summary>{{ icon('chevron-right', 'sm') }} Thunderbird</summary>
+          <ol><li>Configurare cont existent: nume, <b>{{ me }}</b> și parola.</li><li>Thunderbird găsește singur setările (IMAP 993, SMTP 465). Apasă <b>Gata</b>.</li></ol></details>
+        <details><summary>{{ icon('chevron-right', 'sm') }} Android (Gmail, Samsung Email)</summary>
+          <ol><li>Adaugă cont → <b>Altul</b> → scrie adresa → <b>Personal (IMAP)</b>.</li><li>Parola, apoi server primire <code>{{ host }}</code> port 993 SSL/TLS.</li>
+          <li>Server trimitere <code>{{ host }}</code> port 465 SSL/TLS, „Necesită autentificare” bifat.</li></ol></details>
+        <details><summary>{{ icon('chevron-right', 'sm') }} POP3 sau IMAP?</summary>
+          <p class="muted">Alege <b>IMAP</b>: mailurile rămân pe server și se văd la fel pe telefon, calculator și în webmail. <b>POP3</b> descarcă mesajele pe un singur dispozitiv.</p></details>
+      </div>
+    </section>
+  </div>
+</div>
+</div>
+{% endblock %}

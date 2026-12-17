@@ -7,6 +7,7 @@ from functools import wraps
 
 from flask import Blueprint, render_template, request, session, redirect, url_for, flash, abort
 
+import autoreply as ar
 import dnscheck
 from common import (get_db, cfg, hash_password, verify_password, rate_limited, record_fail, run_helper,
                     password_problem, normalize_domain, valid_local, EMAIL_RE, new_csrf, MAILBOX_STATUS,
@@ -169,6 +170,27 @@ def dns_records(domain, dkim):
     ]
 
 
+def dns_records_extra(domain):
+    """Optional records: email apps (Outlook, Thunderbird, phones) find the settings by themselves."""
+    host = cfg().get('hostname', '')
+    return [
+        {'key': 'autoconfig', 'type': 'CNAME', 'name': 'autoconfig.' + domain, 'value': host,
+         'note': 'Thunderbird, K-9, FairEmail - configurare automată'},
+        {'key': 'autodiscover', 'type': 'CNAME', 'name': 'autodiscover.' + domain, 'value': host,
+         'note': 'Outlook - configurare automată'},
+        {'key': 'srv_autodiscover', 'type': 'SRV', 'name': '_autodiscover._tcp.' + domain,
+         'value': '0 0 443 ' + host, 'note': 'Outlook - prioritate 0, pondere 0, port 443'},
+        {'key': 'srv_imaps', 'type': 'SRV', 'name': '_imaps._tcp.' + domain, 'value': '0 1 993 ' + host,
+         'note': 'IMAP (RFC 6186)'},
+        {'key': 'srv_pop3s', 'type': 'SRV', 'name': '_pop3s._tcp.' + domain, 'value': '10 1 995 ' + host,
+         'note': 'POP3'},
+        {'key': 'srv_submissions', 'type': 'SRV', 'name': '_submissions._tcp.' + domain,
+         'value': '0 1 465 ' + host, 'note': 'SMTP trimitere (RFC 8314)'},
+        {'key': 'srv_submission', 'type': 'SRV', 'name': '_submission._tcp.' + domain,
+         'value': '10 1 587 ' + host, 'note': 'SMTP trimitere STARTTLS'},
+    ]
+
+
 @bp.route('/domains/<int:did>')
 @admin_required
 def domain(did):
@@ -178,6 +200,7 @@ def domain(did):
     aliases = db.execute('SELECT * FROM aliases WHERE domain_id=? ORDER BY source', (did,)).fetchall()
     return render_template('admin_domain.html', d=d, mailboxes=mailboxes, aliases=aliases,
                            records=dns_records(d['name'], dkim_value(d['name'])),
+                           extra=dns_records_extra(d['name']),
                            dns=dnscheck.load(d['dns_status']), usage=quota_usage(), c=cfg())
 
 
@@ -336,6 +359,15 @@ def get_mailbox(mid):
 def mailbox_edit(mid):
     m = get_mailbox(mid)
     db = get_db()
+    if request.method == 'POST' and request.form.get('op') == 'autoreply':
+        values, err = ar.parse(request.form, m['email'])
+        if err:
+            flash(err, 'error')
+        else:
+            ok, out = ar.save(db, mid, m['email'], values)
+            flash('Răspunsul automat / redirecționarea pentru %s au fost salvate.' % m['email'] if ok
+                  else 'Salvat, dar filtrul nu a putut fi activat: %s' % out, 'ok' if ok else 'error')
+        return redirect(url_for('admin.mailbox_edit', mid=mid) + '#autoreply')
     if request.method == 'POST':
         pw = request.form.get('password', '')
         if pw:
@@ -355,7 +387,7 @@ def mailbox_edit(mid):
             run_helper('kick', m['email'])
         flash('Adresa %s a fost actualizată.%s' % (m['email'], (' Parola nouă: ' + pw) if pw else ''), 'ok')
         return redirect(url_for('admin.domain', did=m['domain_id']) + '#mailboxes')
-    return render_template('admin_mailbox.html', m=m, cfg_host=cfg().get('hostname', ''))
+    return render_template('admin_mailbox.html', m=m, cfg_host=cfg().get('hostname', ''), st=ar.state(m))
 
 
 @bp.route('/mailboxes/<int:mid>/status', methods=['POST'])

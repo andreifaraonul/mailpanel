@@ -63,9 +63,31 @@ def check(domain, host, ip, dkim_value):
     res['ptr'] = {'ok': host in ptr, 'found': ', '.join(ptr) or 'nesetat'}
 
     required = ('mx', 'a', 'spf', 'dkim')
-    return {'checked': int(time.time()), 'results': res,
+    return {'checked': int(time.time()), 'results': res, 'extra': check_extra(r, domain, host, ip),
             'connected': all(res[k]['ok'] for k in required),
             'score': sum(1 for v in res.values() if v['ok']), 'total': len(res)}
+
+
+def check_extra(r, domain, host, ip):
+    """Optional auto-configuration records (not counted in the score)."""
+    out = {}
+    for key in ('autoconfig', 'autodiscover'):
+        name = '%s.%s' % (key, domain)
+        try:
+            found = [x.address for x in r.resolve(name, 'A')]
+        except Exception:
+            found = []
+        out[key] = {'ok': ip in found, 'found': ', '.join(found) or 'nicio înregistrare'}
+    for key, svc, port in (('srv_autodiscover', '_autodiscover', 443), ('srv_imaps', '_imaps', 993),
+                           ('srv_pop3s', '_pop3s', 995), ('srv_submissions', '_submissions', 465),
+                           ('srv_submission', '_submission', 587)):
+        try:
+            recs = [(x.port, str(x.target).rstrip('.').lower()) for x in r.resolve('%s._tcp.%s' % (svc, domain), 'SRV')]
+        except Exception:
+            recs = []
+        out[key] = {'ok': (port, host) in recs,
+                    'found': ', '.join('%s:%d' % (t, p) for p, t in recs) or 'nicio înregistrare'}
+    return out
 
 
 def load(raw):

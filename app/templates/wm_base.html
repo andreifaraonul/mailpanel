@@ -15,6 +15,9 @@
           {% if f.unseen and f.special not in ('sent','trash','drafts') %}<span class="badge">{{ f.unseen }}</span>{% endif %}
         </a>
       {% endfor %}
+      <div class="nav-label">Instrumente</div>
+      <a href="{{ url_for('webmail.autoreply') }}" class="{{ 'on' if cur == '_autoreply' }}">{{ icon('auto-reply') }}<span class="label">Răspuns automat</span>{% if ar_on %}<span class="badge on-badge" title="Activ">ON</span>{% endif %}</a>
+      <a href="{{ url_for('webmail.connect') }}" class="{{ 'on' if cur == '_connect' }}">{{ icon('smartphone') }}<span class="label">Conectare dispozitive</span></a>
     </nav>
     <div class="side-foot">
       {% if quota %}

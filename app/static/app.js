@@ -94,6 +94,13 @@
     b.addEventListener('click', function () { document.querySelector(b.getAttribute('data-toggle')).classList.toggle('hidden'); });
   });
 
+  // ---- checkbox that dims a block of fields (auto-reply) ----
+  $$('[data-toggles]').forEach(function (cb) {
+    var target = document.querySelector(cb.getAttribute('data-toggles'));
+    var sync = function () { if (target) target.classList.toggle('dim', !cb.checked); };
+    cb.addEventListener('change', sync); sync();
+  });
+
   // ---- attachments list in compose ----
   $$('[data-files]').forEach(function (inp) {
     inp.addEventListener('change', function () {

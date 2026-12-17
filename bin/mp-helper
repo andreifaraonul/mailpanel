@@ -72,6 +72,9 @@ case "$cmd" in
   kick)
     [[ "$1" =~ ^[a-z0-9._+-]+@[a-z0-9.-]+$ ]] || die "email invalid"
     doveadm kick "$1" >/dev/null 2>&1 || true ;;
+  sieve-sync)
+    [[ "${1:-}" =~ ^[a-z0-9._+-]+@[a-z0-9.-]+$ ]] || die "email invalid"
+    python3 -I /opt/mailpanel/app/sievegen.py "$1" ;;
   quota-all)  doveadm -f tab quota get -A 2>/dev/null || true ;;
   queue-del)
     if [ "$1" = "ALL" ]; then postsuper -d ALL

@@ -38,7 +38,8 @@ fi
 
 echo ">>> Instalare pachete (poate dura câteva minute)"
 apt-get update -qq
-apt-get install -y -qq postfix postfix-sqlite dovecot-core dovecot-imapd dovecot-lmtpd dovecot-sqlite \
+apt-get install -y -qq postfix postfix-sqlite dovecot-core dovecot-imapd dovecot-pop3d dovecot-lmtpd dovecot-sqlite \
+  dovecot-sieve dovecot-managesieved \
   opendkim opendkim-tools sqlite3 nginx python3 python3-flask python3-cryptography python3-dnspython \
   python3-systemd gunicorn certbot fail2ban rsyslog sudo openssl curl ca-certificates >/dev/null
 
@@ -133,7 +134,7 @@ for svc in submission smtps; do
 done
 postconf -P "submission/inet/smtpd_tls_security_level=encrypt" "smtps/inet/smtpd_tls_wrappermode=yes"
 
-echo ">>> Configurare Dovecot (IMAP)"
+echo ">>> Configurare Dovecot (IMAP, POP3, Sieve)"
 sed -i 's/^!include auth-system.conf.ext/#!include auth-system.conf.ext/' /etc/dovecot/conf.d/10-auth.conf
 cat > /etc/dovecot/dovecot-sql.conf.ext <<EOF
 driver = sqlite
@@ -170,7 +171,7 @@ namespace inbox {
 EOF
 cat > /etc/dovecot/local.conf <<'EOF'
 # MailPanel
-protocols = imap lmtp
+protocols = imap pop3 lmtp sieve
 listen = *
 mail_location = maildir:/var/vmail/%d/%n/Maildir
 mail_uid = vmail
@@ -224,17 +225,42 @@ service imap-login {
     ssl = yes
   }
 }
+service pop3-login {
+  inet_listener pop3 {
+    port = 110
+  }
+  inet_listener pop3s {
+    port = 995
+    ssl = yes
+  }
+}
+service managesieve-login {
+  inet_listener sieve {
+    port = 4190
+  }
+}
 protocol imap {
   mail_plugins = $mail_plugins imap_quota
   mail_max_userip_connections = 30
 }
+protocol pop3 {
+  mail_max_userip_connections = 10
+  pop3_uidl_format = %08Xu%08Xv
+}
 protocol lmtp {
-  mail_plugins = $mail_plugins
+  mail_plugins = $mail_plugins sieve
   postmaster_address = postmaster@%d
 }
 plugin {
   quota = maildir:User quota
   quota_exceeded_message = Casuta de mail a destinatarului este plina.
+  # auto-reply / forwarding (written by MailPanel, also editable through ManageSieve)
+  sieve = file:~/sieve;active=~/.dovecot.sieve
+  sieve_max_redirects = 5
+  sieve_redirect_envelope_from = recipient
+  sieve_vacation_use_original_recipient = yes
+  sieve_vacation_min_period = 1d
+  sieve_vacation_max_period = 30d
 }
 EOF
 
@@ -317,6 +343,10 @@ EOF
   echo "    listen 80 default_server;"
   echo "    server_name _;"
   echo "    location /.well-known/acme-challenge/ { root /var/www/letsencrypt; }"
+  echo "    # Thunderbird & co. ask for the settings over plain http first"
+  for p in "= /mail/config-v1.1.xml" "= /.well-known/autoconfig/mail/config-v1.1.xml"; do
+    echo "    location $p { proxy_pass http://127.0.0.1:8000; proxy_set_header Host \$host; proxy_set_header X-Forwarded-For \$remote_addr; }"
+  done
   echo "    location / { return 301 https://\$host\$request_uri; }"
   echo "}"
   echo "# webmail (implicit pe 443)"
@@ -366,7 +396,7 @@ port = smtp,465,submission
 
 [dovecot]
 enabled = true
-port = imap,imaps
+port = imap,imaps,pop3,pop3s,4190
 
 [mailpanel]
 enabled = true
@@ -386,6 +416,9 @@ systemctl enable -q rsyslog postfix dovecot opendkim nginx mailpanel-webmail mai
 systemctl restart rsyslog opendkim dovecot postfix
 systemctl restart mailpanel-webmail mailpanel-admin nginx fail2ban
 for d in $(sqlite3 "$DB" "SELECT name FROM domains"); do /opt/mailpanel/bin/mp-helper dkim-add "$d" >/dev/null || true; done
+for e in $(sqlite3 "$DB" "SELECT email FROM mailboxes WHERE ar_enabled=1 OR fwd_to<>''"); do
+  /opt/mailpanel/bin/mp-helper sieve-sync "$e" >/dev/null || true
+done
 
 echo ">>> Cont administrator"
 if [ -n "${MP_ADMIN_USER:-}" ] && [ -n "${MP_ADMIN_PASS:-}" ]; then

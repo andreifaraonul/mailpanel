@@ -1,0 +1,63 @@
+{# Auto-reply + forwarding form, shared by webmail and the admin panel. #}
+{% macro autoreply_form(m, st, action, who='tău') %}
+<form method="post" action="{{ action }}" class="ar-form">
+  {{ csrf_field() }}<input type="hidden" name="op" value="autoreply">
+  <section class="card">
+    <div class="card-head"><h2><span class="ic">{{ icon('auto-reply') }}</span> Răspuns automat</h2>
+      <span class="pill {{ st.cls }}">{{ st.label }}</span></div>
+    <label class="switch-row">
+      <span class="switch"><input type="checkbox" name="ar_enabled" value="1" {{ 'checked' if m.ar_enabled }} data-toggles="#ar-fields"><i></i></span>
+      <span><b>Trimite răspuns automat</b><span class="muted small">Cine îți scrie primește automat mesajul de mai jos (ex: concediu, absență).</span></span>
+    </label>
+    <div id="ar-fields" class="stack ar-fields">
+      <div class="ar-dates">
+        <label>{{ icon('calendar', 'sm') }} Începând cu <span class="muted">(opțional)</span><input type="date" name="ar_start" value="{{ m.ar_start }}"></label>
+        <label>{{ icon('calendar', 'sm') }} Până pe <span class="muted">(opțional, inclusiv)</span><input type="date" name="ar_end" value="{{ m.ar_end }}"></label>
+      </div>
+      <label>Subiect <span class="muted">(gol = „Auto: subiectul original”)</span><input name="ar_subject" maxlength="200" value="{{ m.ar_subject }}" placeholder="ex: Sunt în concediu"></label>
+      <label>Mesaj<textarea name="ar_body" rows="7" maxlength="5000" placeholder="Bună ziua,&#10;&#10;Sunt în concediu până pe 5 ianuarie și voi răspunde după ce revin. Pentru urgențe scrieți la office@firma.ro.&#10;&#10;Mulțumesc!">{{ m.ar_body }}</textarea></label>
+      <label>Același expeditor primește răspunsul cel mult o dată la
+        <select name="ar_days">{% for d in (1, 2, 3, 7, 14, 30) %}<option value="{{ d }}" {{ 'selected' if m.ar_days == d }}>{{ d }} {{ 'zi' if d == 1 else 'zile' }}</option>{% endfor %}</select>
+      </label>
+      <p class="muted small" style="margin:0">{{ icon('info', 'sm') }} Nu se răspunde la newslettere, liste de discuții, mesaje automate sau spam.</p>
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2><span class="ic">{{ icon('forward') }}</span> Redirecționare</h2>
+      <span class="pill {{ 'ok' if m.fwd_to else 'plain' }}">{{ 'Activă' if m.fwd_to else 'Oprită' }}</span></div>
+    <label>Trimite automat o copie a mailurilor primite către <span class="muted">(gol = oprit, max 5 adrese)</span>
+      <textarea name="fwd_to" rows="2" placeholder="ex: ion.popescu@gmail.com">{{ (m.fwd_to or '').replace(' ', '\n') }}</textarea></label>
+    <fieldset class="status-choice">
+      <legend>Mesajele redirecționate</legend>
+      <label class="radio ok"><input type="radio" name="fwd_mode" value="copy" {{ 'checked' if m.fwd_keep }}>{{ icon('copy') }}
+        <span><b>Păstrează și aici o copie</b><span class="muted small">Mesajele rămân și în căsuța {{ who }}.</span></span></label>
+      <label class="radio warn"><input type="radio" name="fwd_mode" value="move" {{ 'checked' if not m.fwd_keep }}>{{ icon('send') }}
+        <span><b>Doar redirecționează</b><span class="muted small">Mesajele NU se mai păstrează aici.</span></span></label>
+    </fieldset>
+  </section>
+  <div class="actions"><button class="btn primary">{{ icon('check') }} Salvează</button></div>
+</form>
+{% endmacro %}
+
+{% macro connect_table(host, email, webmail) %}
+<div class="table-wrap">
+<table class="table conn">
+  <thead><tr><th>Serviciu</th><th>Server</th><th>Port</th><th>Securitate</th></tr></thead>
+  <tbody>
+    <tr><td><b>IMAP</b> <span class="muted small">primire, sincronizat</span></td><td><code class="copy" data-copy>{{ host }}</code></td><td><b>993</b></td><td>SSL/TLS</td></tr>
+    <tr><td class="muted">IMAP alternativ</td><td><code>{{ host }}</code></td><td>143</td><td>STARTTLS</td></tr>
+    <tr><td><b>POP3</b> <span class="muted small">primire, descarcă</span></td><td><code class="copy" data-copy>{{ host }}</code></td><td><b>995</b></td><td>SSL/TLS</td></tr>
+    <tr><td class="muted">POP3 alternativ</td><td><code>{{ host }}</code></td><td>110</td><td>STARTTLS</td></tr>
+    <tr><td><b>SMTP</b> <span class="muted small">trimitere</span></td><td><code class="copy" data-copy>{{ host }}</code></td><td><b>465</b></td><td>SSL/TLS</td></tr>
+    <tr><td class="muted">SMTP alternativ</td><td><code>{{ host }}</code></td><td>587</td><td>STARTTLS</td></tr>
+    <tr><td><b>ManageSieve</b> <span class="muted small">filtre</span></td><td><code>{{ host }}</code></td><td>4190</td><td>STARTTLS</td></tr>
+  </tbody>
+</table>
+</div>
+<dl class="kv mt">
+  <dt>Utilizator</dt><dd><code class="copy" data-copy>{{ email }}</code> <span class="muted small">(adresa completă, peste tot)</span></dd>
+  <dt>Parolă</dt><dd>parola adresei de email</dd>
+  <dt>Autentificare</dt><dd>parolă normală (PLAIN / LOGIN), SMTP cu autentificare obligatorie</dd>
+  <dt>Webmail</dt><dd><a href="{{ webmail }}" target="_blank" rel="noopener">{{ webmail }}</a></dd>
+</dl>
+{% endmacro %}

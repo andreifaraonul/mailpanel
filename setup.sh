@@ -12,15 +12,16 @@
 # (safe for "curl | bash").
 set -uo pipefail
 export LC_ALL=C.UTF-8 LANG=C.UTF-8 DEBIAN_FRONTEND=noninteractive
-VERSION="2.1"
+VERSION="2.2"
 MP_REPO=${MP_REPO:-andreifaraonul/mailpanel}
 MP_BRANCH=${MP_BRANCH:-main}
 
-YES=0
+YES=0; UPDATE=0
 for a in "$@"; do
   case "$a" in
     -y|--yes) YES=1 ;;
-    -h|--help) echo "Utilizare: sudo bash setup.sh [--yes]   (vezi README pe github.com/$MP_REPO)"; exit 0 ;;
+    -u|--update) UPDATE=1; YES=1 ;;
+    -h|--help) echo "Utilizare: sudo bash setup.sh [--yes | --update]   (vezi README pe github.com/$MP_REPO)"; exit 0 ;;
   esac
 done
 
@@ -115,6 +116,58 @@ spinner_run() {  # spinner_run "Text" command...
   rm -f "$log"; return $rc
 }
 
+PORTS="25 80 443 465 587 993 143 995 110 4190 8443"
+fw_setup() {
+  apt-get install -y -qq ufw >/dev/null
+  local sp; sp=$(sshd -T 2>/dev/null | awk '/^port /{print $2}' | head -1)
+  ufw allow "${sp:-22}/tcp" >/dev/null; ufw allow 22/tcp >/dev/null
+  for p in $PORTS; do ufw allow "$p/tcp" >/dev/null; done
+  ufw --force enable >/dev/null
+}
+
+run_install() {  # runs install.sh (MP_* variables come from the caller) and shows every step
+LOG=/var/log/mailpanel-install.log
+: > "$LOG"
+bash "$SRC/install.sh" >>"$LOG" 2>&1 </dev/null &
+PID=$!
+frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'; i=0; last=""; shown=0
+while kill -0 "$PID" 2>/dev/null; do
+  mapfile -t steps < <(grep '^>>> ' "$LOG" | sed 's/^>>> //')
+  while [ $((shown + 1)) -lt ${#steps[@]} ]; do   # every finished step gets its own line
+    printf "\r\033[K  ${OK}  %s\n" "${steps[$shown]}"; shown=$((shown + 1))
+  done
+  [ ${#steps[@]} -gt 0 ] && last=${steps[$((${#steps[@]} - 1))]}
+  printf "\r\033[K  ${P}%s${N}  %s" "${frames:i++%10:1}" "${last:-Pornire…}"
+  sleep 0.12
+done
+mapfile -t steps < <(grep '^>>> ' "$LOG" | sed 's/^>>> //')
+while [ $((shown + 1)) -lt ${#steps[@]} ]; do printf "\r\033[K  ${OK}  %s\n" "${steps[$shown]}"; shown=$((shown + 1)); done
+[ ${#steps[@]} -gt 0 ] && last=${steps[$((${#steps[@]} - 1))]}
+wait "$PID"; RC=$?
+if [ $RC != 0 ]; then
+  printf "\r\033[K  ${FAIL}  %s\n\n" "$last"
+  tail -15 "$LOG" | sed 's/^/       /'
+  die "Instalarea a eșuat. Log complet: $LOG"
+fi
+printf "\r\033[K  ${OK}  %s\n" "$last"
+}
+
+update_only() {
+  section "↻" "Actualizare MailPanel"
+  [ -f /etc/mailpanel/config.json ] || die "Nu există o instalare MailPanel pe acest server. Rulează installerul fără --update."
+  info "Setările, domeniile, adresele, mailurile și conturile de admin rămân neschimbate."
+  echo
+  run_install
+  if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
+    spinner_run "Firewall: porturi deschise ($PORTS)" bash -c 'for p in '"$PORTS"'; do ufw allow "$p/tcp" >/dev/null; done' || true
+  fi
+  local h; h=$(python3 -c "import json;print(json.load(open('/etc/mailpanel/config.json')).get('hostname',''))" 2>/dev/null)
+  echo
+  printf "  ${G}${B}Actualizare completă${N} ${D}(v%s)${N}\n\n" "$VERSION"
+  printf "  ${B}Răspuns automat${N}   Webmail → Răspuns automat   ${D}(sau din panou, la fiecare adresă)${N}\n"
+  printf "  ${B}Aplicații de mail${N} IMAP %s:993 · POP3 :995 · SMTP :465 / :587 · Sieve :4190\n\n" "$h"
+}
+
 main() {
 # ---------- get the application files ----------
 WORK=$(mktemp -d /tmp/mailpanel-setup.XXXXXX)
@@ -142,6 +195,7 @@ fi
 # =====================================================================
 banner
 [ "$(id -u)" = 0 ] || die "Rulează installerul ca root:  sudo bash $0"
+if [ "$UPDATE" = 1 ]; then update_only; return 0; fi
 
 section "01" "Verificare sistem"
 . /etc/os-release 2>/dev/null || true
@@ -243,44 +297,14 @@ fi
 
 # ---------- install ----------
 section "08" "Instalare"
-LOG=/var/log/mailpanel-install.log
-: > "$LOG"
-MP_HOST=$HOST MP_WEBMAIL_HOST=$WEBMAIL_HOST MP_ADMIN_HOST=$ADMIN_HOST MP_PUBLIC_IP=$PUBIP \
-MP_ADMIN_USER=$ADMIN_USER MP_ADMIN_PASS=$ADMIN_PASS MP_SET_HOSTNAME=$SETHOST \
-  bash "$SRC/install.sh" >>"$LOG" 2>&1 </dev/null &
-PID=$!
-frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'; i=0; last=""; shown=0
-while kill -0 "$PID" 2>/dev/null; do
-  mapfile -t steps < <(grep '^>>> ' "$LOG" | sed 's/^>>> //')
-  while [ $((shown + 1)) -lt ${#steps[@]} ]; do   # every finished step gets its own line
-    printf "\r\033[K  ${OK}  %s\n" "${steps[$shown]}"; shown=$((shown + 1))
-  done
-  [ ${#steps[@]} -gt 0 ] && last=${steps[$((${#steps[@]} - 1))]}
-  printf "\r\033[K  ${P}%s${N}  %s" "${frames:i++%10:1}" "${last:-Pornire…}"
-  sleep 0.12
-done
-mapfile -t steps < <(grep '^>>> ' "$LOG" | sed 's/^>>> //')
-while [ $((shown + 1)) -lt ${#steps[@]} ]; do printf "\r\033[K  ${OK}  %s\n" "${steps[$shown]}"; shown=$((shown + 1)); done
-[ ${#steps[@]} -gt 0 ] && last=${steps[$((${#steps[@]} - 1))]}
-wait "$PID"; RC=$?
-if [ $RC != 0 ]; then
-  printf "\r\033[K  ${FAIL}  %s\n\n" "$last"
-  tail -15 "$LOG" | sed 's/^/       /'
-  die "Instalarea a eșuat. Log complet: $LOG"
-fi
-printf "\r\033[K  ${OK}  %s\n" "$last"
+export MP_HOST=$HOST MP_WEBMAIL_HOST=$WEBMAIL_HOST MP_ADMIN_HOST=$ADMIN_HOST MP_PUBLIC_IP=$PUBIP \
+  MP_ADMIN_USER=$ADMIN_USER MP_ADMIN_PASS=$ADMIN_PASS MP_SET_HOSTNAME=$SETHOST
+run_install
 GEN=$(grep '^ADMIN_GENERATED' "$LOG" | tail -1 || true)
 if [ -n "$GEN" ]; then ADMIN_USER=$(echo "$GEN" | awk '{print $2}'); ADMIN_PASS=$(echo "$GEN" | awk '{print $3}'); fi
 
 if [ $FW = 1 ]; then
-  fw_setup() {
-    apt-get install -y -qq ufw >/dev/null
-    local sp; sp=$(sshd -T 2>/dev/null | awk '/^port /{print $2}' | head -1)
-    ufw allow "${sp:-22}/tcp" >/dev/null; ufw allow 22/tcp >/dev/null
-    for p in 25 80 443 465 587 993 143 8443; do ufw allow "$p/tcp" >/dev/null; done
-    ufw --force enable >/dev/null
-  }
-  spinner_run "Firewall activ (SSH, 25, 80, 443, 465, 587, 993, 143, 8443)" fw_setup || warn "Firewall-ul nu a putut fi configurat."
+  spinner_run "Firewall activ (SSH + porturile de mail și web)" fw_setup || warn "Firewall-ul nu a putut fi configurat."
 fi
 
 if [ $ADD_DOMAIN = 1 ]; then

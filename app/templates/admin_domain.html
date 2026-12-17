@@ -62,8 +62,30 @@
     </tbody>
   </table>
   </div>
+  <details class="dns-extra">
+    <summary>{{ icon('smartphone') }} Opțional: configurare automată în Outlook, Thunderbird și pe telefon
+      {% set ex = dns.extra if dns and dns.extra else {} %}{% if ex %}<span class="pill {{ 'ok' if ex.values()|selectattr('ok')|list|length == ex|length else 'plain' }}">{{ ex.values()|selectattr('ok')|list|length }}/{{ ex|length }}</span>{% endif %}</summary>
+    <p class="muted small" style="margin-top:0">Cu aceste înregistrări, utilizatorii scriu doar adresa și parola în aplicație, iar serverele se completează singure. Nu sunt obligatorii.</p>
+    <div class="table-wrap">
+    <table class="table dns">
+      <thead><tr><th></th><th>Tip</th><th>Nume / Host</th><th>Valoare</th><th>Găsit acum în DNS</th></tr></thead>
+      <tbody>
+      {% for r in extra %}
+        {% set res = ex.get(r.key) %}
+        <tr>
+          <td class="st">{% if not res %}<span class="none">{{ icon('dots') }}</span>{% elif res.ok %}<span class="ok" title="Corect">{{ icon('check-circle') }}</span>{% else %}<span class="none" title="Lipsește (opțional)">{{ icon('dots') }}</span>{% endif %}</td>
+          <td><span class="pill plain info">{{ r.type }}</span></td>
+          <td><code class="copy" data-copy>{{ r.name }}</code></td>
+          <td><code class="copy wrap" data-copy>{{ r.value }}</code><div class="muted small" style="margin-top:4px">{{ r.note }}</div></td>
+          <td class="found">{% if res %}{{ res.found }}{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </details>
   <div class="callout warn" style="margin-bottom:0">{{ icon('info') }}<div>Click pe o valoare o copiază. Înregistrările <b>A</b> și <b>PTR</b> sunt comune pentru tot serverul (le setezi o singură dată).<br>
-  Setări pentru Outlook / telefon: IMAP <code>{{ c.hostname }}</code> port 993 SSL · SMTP <code>{{ c.hostname }}</code> port 465 SSL sau 587 STARTTLS · utilizator = adresa completă.</div></div>
+  Aplicații de mail (utilizator = adresa completă): IMAP <code>{{ c.hostname }}</code> 993 SSL · POP3 995 SSL · SMTP 465 SSL sau 587 STARTTLS.</div></div>
 </section>
 
 <section class="card" id="mailboxes">

@@ -1,0 +1,9 @@
+{% extends 'wm_base.html' %}
+{% from '_autoreply.html' import autoreply_form with context %}
+{% block title %}Răspuns automat · Webmail{% endblock %}
+{% block main %}
+<div class="wm-head"><h1>Răspuns automat și redirecționare</h1></div>
+<div class="page-pad">
+  {{ autoreply_form(row, st, url_for('webmail.autoreply'), 'ta') }}
+</div>
+{% endblock %}

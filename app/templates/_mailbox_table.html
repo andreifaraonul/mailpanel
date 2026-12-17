@@ -18,7 +18,7 @@
       {% set used = usage.get(m.email, 0) %}
       <tr class="st-{{ m.status }}">
         <td style="width:30px"><input type="checkbox" name="ids" value="{{ m.id }}"></td>
-        <td><div class="cell-main"><div class="avatar">{{ (m.name or m.email)[:1] }}</div><div><b>{{ m.email }}</b><span class="muted small">{{ m.name or '—' }}</span></div></div></td>
+        <td><div class="cell-main"><div class="avatar">{{ (m.name or m.email)[:1] }}</div><div><b>{{ m.email }}</b>{% if m.ar_enabled %} <span class="mini-ic" title="Răspuns automat pornit">{{ icon('auto-reply', 'sm') }}</span>{% endif %}{% if m.fwd_to %} <span class="mini-ic" title="Redirecționează către {{ m.fwd_to }}">{{ icon('forward', 'sm') }}</span>{% endif %}<span class="muted small">{{ m.name or '—' }}</span></div></div></td>
         <td class="small">
           {{ used|size }} <span class="muted">/ {{ (m.quota_mb ~ ' MB') if m.quota_mb else 'nelimitat' }}</span>
           {% if m.quota_mb %}<div class="bar"><i style="width:{{ [100, (used / (m.quota_mb*1048576) * 100)|round(0)]|min }}%"></i></div>{% endif %}

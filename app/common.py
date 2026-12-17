@@ -58,6 +58,14 @@ CREATE TABLE IF NOT EXISTS mailboxes (
     quota_mb INTEGER NOT NULL DEFAULT 2048,
     signature TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'active',
+    ar_enabled INTEGER NOT NULL DEFAULT 0,
+    ar_subject TEXT NOT NULL DEFAULT '',
+    ar_body TEXT NOT NULL DEFAULT '',
+    ar_start TEXT NOT NULL DEFAULT '',
+    ar_end TEXT NOT NULL DEFAULT '',
+    ar_days INTEGER NOT NULL DEFAULT 1,
+    fwd_to TEXT NOT NULL DEFAULT '',
+    fwd_keep INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS aliases (
@@ -95,6 +103,14 @@ MAILBOX_STATUS = {
 }
 
 
+AUTOREPLY_COLUMNS = [
+    ('ar_enabled', "INTEGER NOT NULL DEFAULT 0"), ('ar_subject', "TEXT NOT NULL DEFAULT ''"),
+    ('ar_body', "TEXT NOT NULL DEFAULT ''"), ('ar_start', "TEXT NOT NULL DEFAULT ''"),
+    ('ar_end', "TEXT NOT NULL DEFAULT ''"), ('ar_days', "INTEGER NOT NULL DEFAULT 1"),
+    ('fwd_to', "TEXT NOT NULL DEFAULT ''"), ('fwd_keep', "INTEGER NOT NULL DEFAULT 1"),
+]
+
+
 def migrate(con):
     """Create tables and upgrade older databases in place."""
     con.executescript(SCHEMA)
@@ -105,6 +121,9 @@ def migrate(con):
             con.execute("UPDATE mailboxes SET status='blocked' WHERE active=0")
     if 'active' in cols:
         con.execute('ALTER TABLE mailboxes DROP COLUMN active')
+    for col, ddl in AUTOREPLY_COLUMNS:
+        if col not in cols:
+            con.execute('ALTER TABLE mailboxes ADD COLUMN %s %s' % (col, ddl))
     dcols = {r[1] for r in con.execute('PRAGMA table_info(domains)')}
     if 'dns_status' not in dcols:
         con.execute("ALTER TABLE domains ADD COLUMN dns_status TEXT NOT NULL DEFAULT ''")
@@ -202,7 +221,7 @@ def csrf_field():
 
 
 def check_csrf():
-    if request.method == 'POST':
+    if request.method == 'POST' and request.path.lower() != '/autodiscover/autodiscover.xml':
         tok = session.get('_csrf')
         sent = request.form.get('_csrf') or request.headers.get('X-CSRF-Token')
         if not tok or not sent or not hmac.compare_digest(tok, sent):
