@@ -11,7 +11,7 @@ from flask import Flask, render_template, request
 from markupsafe import Markup
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from common import CONFIG, cfg, close_db, check_csrf, csrf_token, csrf_field, fmt_size, get_setting
+from common import CONFIG, cfg, close_db, check_csrf, csrf_token, csrf_field, fmt_size, get_setting, fmt_quota, quota_parts
 
 ROLE = os.environ.get('MAILPANEL_ROLE', 'webmail')
 
@@ -30,10 +30,12 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 app.teardown_appcontext(close_db)
 app.before_request(check_csrf)
 app.jinja_env.filters['size'] = fmt_size
+app.jinja_env.filters['quota'] = fmt_quota
+app.jinja_env.globals['quota_parts'] = quota_parts
 app.jinja_env.filters['datetime'] = lambda ts: datetime.fromtimestamp(int(ts)).strftime('%d.%m.%Y %H:%M') if ts else ''
 
 
-ASSET_V = '14'
+ASSET_V = '16'
 
 
 def webmail_url():

@@ -11,7 +11,7 @@ import autoreply as ar
 import avatars
 import dnscheck
 from common import (get_db, cfg, hash_password, verify_password, rate_limited, record_fail, run_helper,
-                    password_problem, normalize_domain, valid_local, EMAIL_RE, new_csrf, MAILBOX_STATUS,
+                    password_problem, normalize_domain, valid_local, EMAIL_RE, new_csrf, MAILBOX_STATUS, fmt_quota,
                     get_setting, set_setting)
 
 bp = Blueprint('admin', __name__, url_prefix='/admin')
@@ -286,11 +286,27 @@ def domain_dkim(did):
 
 
 # ---------------- mailboxes ----------------
-def parse_quota(v, default=2048):
+QUOTA_UNITS = {'MB': 1, 'GB': 1024, 'TB': 1024 * 1024}
+QUOTA_MAX = 100 * 1024 * 1024  # 100 TB
+
+
+def parse_quota(v, default=2048, unit=None):
+    """Quota in MB from the form: value + unit (MB / GB / TB) or 'unlimited' (stored as 0)."""
+    if unit == 'unlimited':
+        return 0
     try:
-        return max(0, min(int(v), 10 * 1024 * 1024))
+        mb = int(round(float(str(v).replace(',', '.')) * QUOTA_UNITS.get(unit or 'MB', 1)))
     except (TypeError, ValueError):
         return default
+    if mb <= 0:
+        return 0 if unit is None else default  # legacy field: 0 = unlimited
+    return min(mb, QUOTA_MAX)
+
+
+def form_quota(form, default=2048):
+    if form.get('quota_unit'):
+        return parse_quota(form.get('quota_val'), default, form.get('quota_unit'))
+    return parse_quota(form.get('quota_mb'), default)
 
 
 def apply_status(rows, status):
@@ -342,7 +358,7 @@ def mailbox_add(did):
         db.execute('INSERT INTO mailboxes (domain_id, local_part, email, password, name, quota_mb, status) '
                    'VALUES (?,?,?,?,?,?,?)',
                    (did, local, email, hash_password(pw), request.form.get('name', '').strip()[:100],
-                    parse_quota(request.form.get('quota_mb')), 'active'))
+                    form_quota(request.form), 'active'))
         db.commit()
         flash('Adresa %s a fost creată cu succes.' % email, 'ok')
     except sqlite3.IntegrityError:
@@ -394,7 +410,7 @@ def mailbox_edit(mid):
             db.execute('UPDATE mailboxes SET password=? WHERE id=?', (hash_password(pw), mid))
         db.execute('UPDATE mailboxes SET name=?, quota_mb=? WHERE id=?',
                    (request.form.get('name', '').strip()[:100],
-                    parse_quota(request.form.get('quota_mb'), m['quota_mb']), mid))
+                    form_quota(request.form, m['quota_mb']), mid))
         db.commit()
         status = request.form.get('status')
         if status in MAILBOX_STATUS and status != m['status']:
@@ -455,6 +471,15 @@ def mailbox_bulk():
     if op in MAILBOX_STATUS:
         apply_status(rows, op)
         flash('%d adrese sunt acum: %s' % (len(rows), MAILBOX_STATUS[op][0]), 'ok')
+    elif op == 'quota':
+        mb = form_quota(request.form, -1)
+        if mb < 0:
+            flash('Valoare de spațiu invalidă.', 'error')
+        else:
+            db = get_db()
+            db.executemany('UPDATE mailboxes SET quota_mb=? WHERE id=?', [(mb, r['id']) for r in rows])
+            db.commit()
+            flash('Spațiu setat la %s pentru %d adrese.' % (fmt_quota(mb), len(rows)), 'ok')
     elif op == 'delete':
         errors = delete_mailboxes(rows)
         flash('%d adrese șterse.' % len(rows) if not errors else 'Erori la: ' + ', '.join(errors),

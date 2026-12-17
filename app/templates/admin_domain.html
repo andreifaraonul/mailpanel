@@ -1,6 +1,6 @@
 {% extends 'admin_base.html' %}
 {% from '_mailbox_table.html' import mailbox_table with context %}
-{% from '_ui.html' import empty with context %}
+{% from '_ui.html' import empty, quota_input with context %}
 {% block title %}{{ d.name }} · {{ panel_name() }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -95,7 +95,7 @@
     <div class="addr"><input name="local_part" placeholder="nume" required pattern="[A-Za-z0-9._+\-]+"><span>@{{ d.name }}</span></div>
     <input name="name" placeholder="Nume afișat (ex: Ion Popescu)">
     <div class="pw"><input name="password" type="password" placeholder="Parolă (min 8)" required minlength="8" data-pw autocomplete="new-password"><button type="button" class="btn icon" data-pwshow title="Arată parola" aria-label="Arată parola"><span class="pw-eye">{{ icon('eye') }}</span><span class="pw-eye-off">{{ icon('eye-off') }}</span></button><button type="button" class="btn icon" data-genpw title="Generează parolă">{{ icon('dice') }}</button></div>
-    <label class="inline-label">{{ icon('hard-drive', 'sm') }}<input name="quota_mb" type="number" min="0" value="2048" title="Spațiu în MB (0 = nelimitat)"> MB</label>
+    {{ quota_input(2048) }}
     <button class="btn primary">{{ icon('plus') }} Creează adresa</button>
   </form>
   {% if mailboxes %}

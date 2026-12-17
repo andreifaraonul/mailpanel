@@ -5,7 +5,8 @@
   mailctl admin-add <user> [parola]       creează administrator panou
   mailctl admin-passwd <user> [parola]    resetează parola unui administrator
   mailctl domain-add <domeniu>
-  mailctl mailbox-add <email> [parola] [cota_mb]
+  mailctl mailbox-add <email> [parola] [spațiu]   spațiu: 2048 (MB), 500M, 10G, 1T sau nelimitat
+  mailctl quota <email|@domeniu> <spațiu>  schimbă spațiul (ex: 10G, 500M, nelimitat)
   mailctl mailbox-passwd <email> [parola]
   mailctl list                            listează domenii / căsuțe / aliasuri
   mailctl hostname <mail.domeniu.ro>      schimbă hostname-ul serverului de mail
@@ -26,7 +27,7 @@ import sys
 
 sys.path.insert(0, '/opt/mailpanel/app')
 from common import (migrate, DB_PATH, HELPER, hash_password, password_problem, normalize_domain,  # noqa: E402
-                    valid_local, cfg)
+                    valid_local, cfg, quota_from_text, fmt_quota)
 
 
 def db():
@@ -90,11 +91,29 @@ def main(argv):
         if not d or not valid_local(local):
             sys.exit('Adresă invalidă sau domeniul nu există.')
         pw = ask_password(args[1] if len(args) > 1 else None)
-        quota = int(args[2]) if len(args) > 2 else 2048
+        quota = quota_from_text(args[2]) if len(args) > 2 else 2048
+        if quota is None:
+            sys.exit('Spațiu invalid. Exemple: 2048, 500M, 10G, 1T, nelimitat')
         con.execute('INSERT INTO mailboxes (domain_id, local_part, email, password, quota_mb) VALUES (?,?,?,?,?)',
                     (d['id'], local, email, hash_password(pw), quota))
         con.commit()
         print('Căsuță creată:', email)
+    elif cmd == 'quota':
+        if len(args) < 2:
+            sys.exit('Folosire: mailctl quota <email|@domeniu> <spațiu>   (ex: 10G, 500M, nelimitat)')
+        target, mb = args[0].lower(), quota_from_text(args[1])
+        if mb is None:
+            sys.exit('Spațiu invalid. Exemple: 2048, 500M, 10G, 1T, nelimitat')
+        con = db()
+        if target.startswith('@'):
+            n = con.execute('UPDATE mailboxes SET quota_mb=? WHERE domain_id=(SELECT id FROM domains WHERE name=?)',
+                            (mb, target[1:])).rowcount
+        else:
+            n = con.execute('UPDATE mailboxes SET quota_mb=? WHERE email=?', (mb, target)).rowcount
+        if not n:
+            sys.exit('Nu am găsit adresa / domeniul.')
+        con.commit()
+        print('Spațiu setat la %s pentru %d %s.' % (fmt_quota(mb), n, 'adresă' if n == 1 else 'adrese'))
     elif cmd == 'mailbox-passwd':
         email = args[0].lower()
         pw = ask_password(args[1] if len(args) > 1 else None)
@@ -108,7 +127,7 @@ def main(argv):
         for d in con.execute('SELECT * FROM domains ORDER BY name'):
             print('%s%s' % (d['name'], '' if d['active'] else '  [inactiv]'))
             for m in con.execute('SELECT * FROM mailboxes WHERE domain_id=? ORDER BY email', (d['id'],)):
-                print('   ✉ %-40s %s MB  [%s]' % (m['email'], m['quota_mb'] or '∞', m['status']))
+                print('   ✉ %-40s %-10s [%s]' % (m['email'], fmt_quota(m['quota_mb']), m['status']))
             for a in con.execute('SELECT * FROM aliases WHERE domain_id=? ORDER BY source', (d['id'],)):
                 print('   → %-40s %s' % (a['source'], a['destination']))
     elif cmd == 'hostname':

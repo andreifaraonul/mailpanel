@@ -277,3 +277,36 @@ def fmt_size(n):
         if n < 1024 or unit == 'GB':
             return ('%d %s' % (n, unit)) if unit == 'B' else ('%.1f %s' % (n, unit))
         n /= 1024
+
+
+def fmt_quota(mb):
+    mb = int(mb or 0)
+    if mb <= 0:
+        return 'nelimitat'
+    for unit, k in (('TB', 1048576), ('GB', 1024)):
+        if mb >= k and mb % (k // 4 or 1) == 0:
+            v = mb / k
+            return ('%g %s' % (round(v, 2), unit)).replace('.', ',')
+    return '%d MB' % mb
+
+
+def quota_parts(mb):
+    mb = int(mb or 0)
+    if mb <= 0:
+        return '', 'unlimited'
+    for unit, k in (('TB', 1048576), ('GB', 1024)):
+        if mb >= k and mb % k == 0:
+            return mb // k, unit
+    return mb, 'MB'
+
+
+def quota_from_text(v):
+    """'10G', '500M', '2T', '2048' (MB), 'nelimitat' / 'unlimited' / '0' -> MB (0 = unlimited); None if invalid."""
+    v = (v or '').strip().lower().replace(',', '.')
+    if v in ('0', 'nelimitat', 'unlimited', 'inf', 'none', '-'):
+        return 0
+    m = re.match(r'^(\d+(?:\.\d+)?)\s*(m|mb|g|gb|t|tb)?$', v)
+    if not m:
+        return None
+    mb = int(round(float(m.group(1)) * {'m': 1, 'mb': 1, 'g': 1024, 'gb': 1024, 't': 1048576, 'tb': 1048576}[m.group(2) or 'm']))
+    return min(mb, 100 * 1024 * 1024) if mb > 0 else 0

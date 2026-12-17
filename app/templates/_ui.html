@@ -5,3 +5,5 @@
 {% macro empty(ic, text) %}<div class="empty">{{ icon(ic) }}<div>{{ text }}</div></div>{% endmacro %}
 
 {% macro av(initial, color, url='', cls='') %}<span class="avatar{{ ' ' ~ cls if cls }}" style="background:{{ color }}" aria-hidden="true">{{ initial }}{% if url %}<img src="{{ url }}" alt="" loading="lazy" decoding="async">{% endif %}</span>{% endmacro %}
+
+{% macro quota_input(mb) %}{% set qv, qu = quota_parts(mb) %}<span class="quota-pick" data-quota title="Spațiu alocat">{{ icon('hard-drive', 'sm') }}<input name="quota_val" type="number" min="1" step="any" value="{{ qv }}" aria-label="Spațiu" {{ 'hidden' if qu == 'unlimited' }}><select name="quota_unit" aria-label="Unitate">{% for u in ('MB', 'GB', 'TB') %}<option value="{{ u }}" {{ 'selected' if qu == u }}>{{ u }}</option>{% endfor %}<option value="unlimited" {{ 'selected' if qu == 'unlimited' }}>Nelimitat</option></select></span>{% endmacro %}

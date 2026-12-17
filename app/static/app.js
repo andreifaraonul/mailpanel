@@ -114,6 +114,18 @@
     });
   });
 
+  // ---- quota picker: 'Nelimitat' hides the number ----
+  $$('[data-quota]').forEach(function (box) {
+    var inp = box.querySelector('input'), sel = box.querySelector('select');
+    var sync = function () {
+      var unl = sel.value === 'unlimited';
+      inp.hidden = unl; inp.disabled = unl;
+      if (!unl && !inp.value) inp.value = sel.value === 'MB' ? 2048 : (sel.value === 'GB' ? 5 : 1);
+    };
+    sel.addEventListener('change', function () { sync(); if (!inp.hidden) inp.focus(); });
+    sync();
+  });
+
   // ---- click to copy ----
   $$('[data-copy]').forEach(function (el) {
     el.title = 'Click pentru copiere';

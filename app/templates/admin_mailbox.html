@@ -1,5 +1,6 @@
 {% extends 'admin_base.html' %}
 {% from '_autoreply.html' import autoreply_form, connect_table with context %}
+{% from '_ui.html' import quota_input with context %}
 {% block title %}{{ m.email }} · {{ panel_name() }}{% endblock %}
 {% block content %}
 <div class="page-head"><div>
@@ -14,7 +15,7 @@
   <form method="post" class="stack" id="editform">
     {{ csrf_field() }}
     <label>Nume afișat<input name="name" value="{{ m.name }}" placeholder="ex: Ion Popescu"></label>
-    <label>Spațiu alocat (MB, 0 = nelimitat)<input name="quota_mb" type="number" min="0" value="{{ m.quota_mb }}"></label>
+    <label>Spațiu alocat<div>{{ quota_input(m.quota_mb) }}</div></label>
     <label>Parolă nouă <span class="muted">(lasă gol ca să rămână cea veche)</span>
       <div class="pw"><input name="password" type="password" minlength="8" autocomplete="new-password" data-pw placeholder="••••••••"><button type="button" class="btn icon" data-pwshow title="Arată parola" aria-label="Arată parola"><span class="pw-eye">{{ icon('eye') }}</span><span class="pw-eye-off">{{ icon('eye-off') }}</span></button><button type="button" class="btn" data-genpw>{{ icon('dice') }} Generează</button></div>
     </label>
