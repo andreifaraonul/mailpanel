@@ -424,3 +424,7 @@ code.wrap,.wrap{overflow-wrap:anywhere;white-space:normal}
 .ar-pick .grow{flex:1;max-width:560px}
 .ar-subj{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:4px}
 form.inline{display:inline-flex;gap:6px;margin:0}
+/* ---- password show / hide ---- */
+.pw-eye,.pw-eye-off{display:inline-flex}
+.pw-eye-off,.pw.shown .pw-eye{display:none}
+.pw.shown .pw-eye-off{display:inline-flex}

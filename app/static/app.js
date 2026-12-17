@@ -72,6 +72,19 @@
     });
   });
 
+  // ---- show / hide password ----
+  $$('[data-pwshow]').forEach(function (b) {
+    var box = b.parentNode, inp = box.querySelector('input');
+    var set = function (show) {
+      inp.type = show ? 'text' : 'password';
+      box.classList.toggle('shown', show);
+      b.title = show ? 'Ascunde parola' : 'Arată parola';
+      b.setAttribute('aria-label', b.title);
+    };
+    b.addEventListener('click', function () { set(inp.type === 'password'); inp.focus(); });
+    set(false);
+  });
+
   // ---- click to copy ----
   $$('[data-copy]').forEach(function (el) {
     el.title = 'Click pentru copiere';

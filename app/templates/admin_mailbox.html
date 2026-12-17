@@ -16,7 +16,7 @@
     <label>Nume afișat<input name="name" value="{{ m.name }}" placeholder="ex: Ion Popescu"></label>
     <label>Spațiu alocat (MB, 0 = nelimitat)<input name="quota_mb" type="number" min="0" value="{{ m.quota_mb }}"></label>
     <label>Parolă nouă <span class="muted">(lasă gol ca să rămână cea veche)</span>
-      <div class="pw"><input name="password" type="text" minlength="8" autocomplete="off" data-pw placeholder="••••••••"><button type="button" class="btn" data-genpw>{{ icon('dice') }} Generează</button></div>
+      <div class="pw"><input name="password" type="password" minlength="8" autocomplete="new-password" data-pw placeholder="••••••••"><button type="button" class="btn icon" data-pwshow title="Arată parola" aria-label="Arată parola"><span class="pw-eye">{{ icon('eye') }}</span><span class="pw-eye-off">{{ icon('eye-off') }}</span></button><button type="button" class="btn" data-genpw>{{ icon('dice') }} Generează</button></div>
     </label>
     <fieldset class="status-choice">
       <legend>Acces la cont</legend>

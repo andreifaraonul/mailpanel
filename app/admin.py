@@ -340,7 +340,7 @@ def mailbox_add(did):
                    (did, local, email, hash_password(pw), request.form.get('name', '').strip()[:100],
                     parse_quota(request.form.get('quota_mb')), 'active'))
         db.commit()
-        flash('Adresa %s a fost creată. Parola: %s' % (email, pw), 'ok')
+        flash('Adresa %s a fost creată cu succes.' % email, 'ok')
     except sqlite3.IntegrityError:
         flash('Adresa %s există deja.' % email, 'error')
     return redirect(back)
@@ -385,7 +385,7 @@ def mailbox_edit(mid):
             apply_status([m], status)
         elif pw:
             run_helper('kick', m['email'])
-        flash('Adresa %s a fost actualizată.%s' % (m['email'], (' Parola nouă: ' + pw) if pw else ''), 'ok')
+        flash('Adresa %s a fost actualizată%s.' % (m['email'], ', iar parola a fost schimbată' if pw else ''), 'ok')
         return redirect(url_for('admin.domain', did=m['domain_id']) + '#mailboxes')
     return render_template('admin_mailbox.html', m=m, cfg_host=cfg().get('hostname', ''), st=ar.state(m))
 
