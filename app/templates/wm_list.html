@@ -3,7 +3,7 @@
 {% block title %}{{ flabel }}{% for f in folders if f.raw == folder and f.unseen %} ({{ f.unseen }}){% endfor %} · Webmail{% endblock %}
 {% block main %}
 <div class="wm-head">
-  <h1>{{ flabel }} <span class="muted small">{{ total }} mesaje{% if q %} găsite pentru „{{ q }}”{% endif %}</span></h1>
+  <h1>{{ flabel }} <span class="muted small"><span data-total>{{ total }}</span> mesaje{% if q %} găsite pentru „{{ q }}”{% endif %}</span></h1>
   <form class="search" method="get" action="{{ url_for('webmail.mailbox') }}">
     {{ icon('search', 'sm') }}
     <input type="hidden" name="f" value="{{ folder }}">
@@ -32,6 +32,8 @@
     </select>
     <button class="btn sm icon ghost" name="op" value="move" title="Mută">{{ icon('folder-move', 'sm') }}</button>
     <a class="btn sm icon ghost" href="{{ request.full_path }}" title="Reîmprospătează">{{ icon('refresh', 'sm') }}</a>
+    <button type="button" class="btn sm icon ghost hidden" data-notify title="Primește notificări pe desktop la mesaje noi">{{ icon('bell', 'sm') }}</button>
+    <span class="live-dot" title="Actualizare automată la câteva secunde"><i></i> live</span>
     <span class="spacer"></span>
     {% if pages > 1 %}
     <span class="pager">
@@ -41,22 +43,8 @@
     </span>
     {% endif %}
   </div>
-  {% if msgs %}
-  <div class="msglist">
-    {% for m in msgs %}
-    {% set link = url_for('webmail.read', f=folder, uid=m.uid) %}
-    <div class="msg {{ 'unread' if not m.seen }}">
-      <label class="check"><input type="checkbox" name="uid" value="{{ m.uid }}"></label>
-      <span class="star {{ 'on' if m.flagged }}">{{ icon('star', 'sm fill' if m.flagged else 'sm') }}</span>
-      <a class="from" href="{{ link }}">{{ ('Către: ' ~ m.to) if fspecial in ('sent','drafts') else m.from }}</a>
-      <a class="subj" href="{{ link }}">{% if m.answered %}<span class="muted">{{ icon('reply', 'sm') }} </span>{% endif %}{{ m.subject }}</a>
-      <span class="att">{% if m.attach %}{{ icon('paperclip', 'sm') }}{% endif %}</span>
-      <a class="date" href="{{ link }}" title="{{ m.date_full }}">{{ m.date }}</a>
-    </div>
-    {% endfor %}
+  <div id="msglist" data-live="{{ url_for('webmail.api_state', f=folder, list=1, p=page) }}" data-sig="{{ sig }}" data-maxuid="{{ maxuid }}"{% if q %} data-frozen="1"{% endif %}>
+{% include '_msglist.html' %}
   </div>
-  {% else %}
-    {{ empty('search' if q else 'inbox', 'Niciun rezultat.' if q else 'Niciun mesaj în acest dosar.') }}
-  {% endif %}
 </form>
 {% endblock %}

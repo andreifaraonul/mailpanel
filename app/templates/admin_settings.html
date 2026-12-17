@@ -10,6 +10,27 @@
   {% endfor %}
 </div>
 <div class="grid2">
+<section class="card" id="updates">
+  <div class="card-head"><h2><span class="ic">{{ icon('refresh') }}</span> Actualizări</h2>
+    {% if upd.running %}<span class="pill info">se actualizează…</span>{% elif upd.state.available %}<span class="pill warn">versiune nouă disponibilă</span>{% elif upd.state.checked %}<span class="pill ok">la zi</span>{% endif %}</div>
+  {% if upd.running %}<div class="callout">{{ icon('refresh') }}<div>Actualizarea rulează acum. Reîncarcă pagina peste un minut; panoul se repornește singur la final.</div></div>{% endif %}
+  <dl class="kv">
+    <dt>Versiune instalată</dt><dd>v{{ upd.version }}{% if upd.commit %} <code>{{ upd.commit[:7] }}</code>{% endif %}{% if upd.installed %} <span class="muted small">· {{ upd.installed|datetime }}</span>{% endif %}</dd>
+    <dt>Pe GitHub</dt><dd>{% if upd.state.checked %}{% if upd.state.remote_version %}v{{ upd.state.remote_version }}{% endif %}{% if upd.state.remote_commit %} <code>{{ upd.state.remote_commit[:7] }}</code>{% endif %} <span class="muted small">· verificat {{ upd.state.checked|datetime }}</span>{% if upd.state.error %} <span class="pill bad">{{ upd.state.error }}</span>{% endif %}{% else %}<span class="muted">neverificat încă</span>{% endif %}</dd>
+    <dt>Sursă</dt><dd><a href="https://github.com/{{ upd.repo }}" target="_blank" rel="noopener">github.com/{{ upd.repo }}</a></dd>
+  </dl>
+  <div class="actions mt">
+    <form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="op" value="update_check"><button class="btn">{{ icon('search', 'sm') }} Verifică acum</button></form>
+    <form method="post" class="inline" data-confirm="Pornesc actualizarea? Serviciile se repornesc câteva secunde, datele rămân neatinse.">{{ csrf_field() }}<input type="hidden" name="op" value="update_start">{% if not upd.state.available %}<input type="hidden" name="force" value="1">{% endif %}<button class="btn primary" {{ 'disabled' if upd.running }}>{{ icon('download', 'sm') }} {{ 'Actualizează acum' if upd.state.available else 'Reinstalează ultima versiune' }}</button></form>
+  </div>
+  <form method="post" class="mt">{{ csrf_field() }}<input type="hidden" name="op" value="auto_update"><input type="hidden" name="on" value="{{ '0' if upd.auto else '1' }}">
+    <label class="switch-row" style="padding-bottom:0"><span class="switch"><input type="checkbox" {{ 'checked' if upd.auto }} data-autosubmit><i></i></span>
+      <span><b>Actualizări automate</b><span class="muted small">Verifică zilnic (noaptea, între 04:00 și 06:00) și instalează singur versiunile noi.</span></span></label>
+    <noscript><button class="btn sm">Schimbă</button></noscript>
+  </form>
+  {% if upd.log %}<details class="mt"><summary class="muted small" style="cursor:pointer">Jurnalul ultimei actualizări</summary><pre class="logbox">{{ upd.log }}</pre></details>{% endif %}
+  <p class="muted small" style="margin-bottom:0">Din consolă: <code>mailctl update</code> · <code>mailctl update-check</code> · <code>mailctl auto-update on|off</code></p>
+</section>
 <section class="card">
   <div class="card-head"><h2><span class="ic">{{ icon('tag') }}</span> Numele panoului</h2></div>
   <p class="muted small" style="margin-top:0">Apare în meniu, în titlu și pe pagina de login.</p>

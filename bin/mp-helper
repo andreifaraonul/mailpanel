@@ -75,6 +75,26 @@ case "$cmd" in
   sieve-sync)
     [[ "${1:-}" =~ ^[a-z0-9._+-]+@[a-z0-9.-]+$ ]] || die "email invalid"
     python3 -I /opt/mailpanel/app/sievegen.py "$1" ;;
+  update-check) /opt/mailpanel/bin/mailpanel-update --check ;;
+  update-start)
+    if systemctl is-active -q mailpanel-update-now 2>/dev/null || systemctl is-active -q mailpanel-update 2>/dev/null; then
+      die "O actualizare rulează deja."
+    fi
+    extra=""; [ "${1:-}" = "force" ] && extra="--force"
+    systemd-run --unit=mailpanel-update-now --collect --no-block --description="MailPanel update" \
+      /opt/mailpanel/bin/mailpanel-update --auto $extra >/dev/null
+    echo "pornit" ;;
+  update-status)
+    if systemctl is-active -q mailpanel-update-now 2>/dev/null || systemctl is-active -q mailpanel-update 2>/dev/null; then
+      echo "running"; else echo "idle"; fi
+    tail -n 40 /var/log/mailpanel-update.log 2>/dev/null | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' | tr '\r' '\n' \
+      | grep -v '^\s*[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]' | grep -v '^\s*$' | tail -n 25 || true ;;
+  auto-update)
+    case "${1:-}" in
+      on) systemctl enable -q --now mailpanel-update.timer ;;
+      off) systemctl disable -q --now mailpanel-update.timer ;;
+      *) die "on|off" ;;
+    esac ;;
   quota-all)  doveadm -f tab quota get -A 2>/dev/null || true ;;
   queue-del)
     if [ "$1" = "ALL" ]; then postsuper -d ALL

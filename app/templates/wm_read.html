@@ -31,6 +31,9 @@
     </div>
     <span class="muted small nowrap">{{ m.date_full }}</span>
   </div>
+  <div class="origin" data-lazy="{{ url_for('webmail.details', f=folder, uid=uid) }}">
+    <div class="origin-bar loading">{{ icon('shield-check', 'sm') }} <span>Se verifică proveniența mesajului…</span></div>
+  </div>
   {% if m.remote_images and not img %}
   <div class="callout">{{ icon('image') }}<div>Imaginile externe au fost blocate pentru confidențialitate. <a href="{{ url_for('webmail.read', f=folder, uid=uid, img=1) }}">Afișează imaginile</a></div></div>
   {% endif %}
@@ -40,7 +43,7 @@
   </div>
   {% endif %}
   <div class="frame-wrap">
-    <iframe class="body-frame" sandbox="allow-popups allow-popups-to-escape-sandbox" src="{{ url_for('webmail.body', f=folder, uid=uid, img='1' if img else '0') }}"></iframe>
+    <iframe class="body-frame" title="Conținutul mesajului" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" scrolling="no" src="{{ url_for('webmail.body', f=folder, uid=uid, img='1' if img else '0') }}"></iframe>
   </div>
 </div>
 {% endblock %}

@@ -9,6 +9,8 @@
 #   MP_PUBLIC_IP     public IPv4 of the server
 #   MP_ADMIN_USER / MP_ADMIN_PASS   panel administrator to create / update
 #   MP_SET_HOSTNAME=1               also set the system hostname to MP_HOST
+#   MP_AUTO_UPDATE=1|0              daily automatic updates from GitHub (unset = keep current setting)
+#   MP_REPO / MP_BRANCH / MP_COMMIT where this copy came from (written by setup.sh)
 set -euo pipefail
 cd "$(dirname "$0")"
 SRC=$(pwd)
@@ -39,7 +41,7 @@ fi
 echo ">>> Instalare pachete (poate dura câteva minute)"
 apt-get update -qq
 apt-get install -y -qq postfix postfix-sqlite dovecot-core dovecot-imapd dovecot-pop3d dovecot-lmtpd dovecot-sqlite \
-  dovecot-sieve dovecot-managesieved \
+  dovecot-sieve dovecot-managesieved postfix-policyd-spf-python python3-dkim python3-spf \
   opendkim opendkim-tools sqlite3 nginx python3 python3-flask python3-cryptography python3-dnspython \
   python3-systemd gunicorn certbot fail2ban rsyslog sudo openssl curl ca-certificates >/dev/null
 
@@ -55,7 +57,9 @@ echo ">>> Copiere aplicație"
 rm -rf /opt/mailpanel/app
 cp -r "$SRC/app" /opt/mailpanel/app
 find /opt/mailpanel/app -name __pycache__ -prune -exec rm -rf {} +
-install -m 755 "$SRC/bin/mp-helper" "$SRC/bin/mailctl" /opt/mailpanel/bin/
+install -m 755 "$SRC/bin/mp-helper" "$SRC/bin/mailctl" "$SRC/bin/mailpanel-update" /opt/mailpanel/bin/
+install -m 644 "$SRC/VERSION" /opt/mailpanel/VERSION
+ln -sf /opt/mailpanel/bin/mailpanel-update /usr/local/sbin/mailpanel-update
 ln -sf /opt/mailpanel/bin/mailctl /usr/local/sbin/mailctl
 chown -R root:root /opt/mailpanel
 find /opt/mailpanel/app -type d -exec chmod 755 {} +; find /opt/mailpanel/app -type f -exec chmod 644 {} +
@@ -117,7 +121,8 @@ postconf -e \
   'smtpd_helo_restrictions=permit_mynetworks,permit_sasl_authenticated,reject_invalid_helo_hostname,reject_non_fqdn_helo_hostname' \
   'smtpd_sender_restrictions=permit_mynetworks,permit_sasl_authenticated,reject_non_fqdn_sender,reject_unknown_sender_domain' \
   'smtpd_relay_restrictions=permit_mynetworks,permit_sasl_authenticated,defer_unauth_destination' \
-  'smtpd_recipient_restrictions=permit_mynetworks,permit_sasl_authenticated,reject_non_fqdn_recipient,reject_unknown_recipient_domain,reject_unauth_destination' \
+  'smtpd_recipient_restrictions=permit_mynetworks,permit_sasl_authenticated,reject_non_fqdn_recipient,reject_unknown_recipient_domain,reject_unauth_destination,check_policy_service unix:private/policyd-spf' \
+  'policyd-spf_time_limit=3600' \
   'smtpd_data_restrictions=reject_unauth_pipelining' \
   'message_size_limit=52428800' 'mailbox_size_limit=0' 'recipient_delimiter=+' \
   'smtpd_milters=inet:127.0.0.1:8891' 'non_smtpd_milters=$smtpd_milters' 'milter_default_action=accept' 'milter_protocol=6' \
@@ -133,6 +138,21 @@ for svc in submission smtps; do
     "$svc/inet/milter_macro_daemon_name=ORIGINATING"
 done
 postconf -P "submission/inet/smtpd_tls_security_level=encrypt" "smtps/inet/smtpd_tls_wrappermode=yes"
+# SPF check of incoming mail: only adds a Received-SPF header (shown in webmail), never rejects
+SPFUSER=policyd-spf; id "$SPFUSER" >/dev/null 2>&1 || SPFUSER=nobody
+postconf -M "policyd-spf/unix=policyd-spf unix - n n - 0 spawn user=$SPFUSER argv=/usr/bin/policyd-spf"
+mkdir -p /etc/postfix-policyd-spf-python
+cat > /etc/postfix-policyd-spf-python/policyd-spf.conf <<'EOF'
+# MailPanel: mark only, do not reject (avoids losing mail from badly configured senders)
+debugLevel = 1
+TestOnly = 1
+HELO_reject = False
+Mail_From_reject = False
+PermError_reject = False
+TempError_Defer = False
+Header_Type = SPF
+skip_addresses = 127.0.0.0/8,::ffff:127.0.0.0/104,::1
+EOF
 
 echo ">>> Configurare Dovecot (IMAP, POP3, Sieve)"
 sed -i 's/^!include auth-system.conf.ext/#!include auth-system.conf.ext/' /etc/dovecot/conf.d/10-auth.conf
@@ -264,6 +284,8 @@ plugin {
 }
 EOF
 
+printf 'hostname = %s\n' "$HOST" >> /etc/dovecot/local.conf
+
 echo ">>> Configurare DKIM"
 mkdir -p /etc/opendkim/keys
 touch /etc/opendkim/KeyTable /etc/opendkim/SigningTable
@@ -285,6 +307,9 @@ SigningTable            refile:/etc/opendkim/SigningTable
 ExternalIgnoreList      /etc/opendkim/TrustedHosts
 InternalHosts           /etc/opendkim/TrustedHosts
 EOF
+# results of incoming signature checks go into an Authentication-Results header with our name;
+# forged headers claiming our name are removed
+printf 'AuthservID              %s\nAlwaysAddARHeader       yes\nRemoveARFrom            %s\n' "$HOST" "$HOST" >> /etc/opendkim.conf
 if [ -f /etc/default/opendkim ]; then
   sed -i 's|^SOCKET=.*|SOCKET=inet:8891@127.0.0.1|' /etc/default/opendkim
   grep -q '^SOCKET=' /etc/default/opendkim || echo 'SOCKET=inet:8891@127.0.0.1' >> /etc/default/opendkim
@@ -430,4 +455,48 @@ elif [ "$(sqlite3 "$DB" 'SELECT COUNT(*) FROM admins')" = "0" ]; then
   echo "$PW" > /root/mailpanel-admin-password.txt; chmod 600 /root/mailpanel-admin-password.txt
   echo "ADMIN_GENERATED admin $PW"
 fi
+echo ">>> Actualizări automate"
+FIRST_VJ=0; [ -f /etc/mailpanel/version.json ] || FIRST_VJ=1
+python3 - "${MP_REPO:-}" "${MP_BRANCH:-}" "${MP_COMMIT:-}" "$(cat /opt/mailpanel/VERSION)" <<'PY'
+import json, os, sys, time
+p = '/etc/mailpanel/version.json'
+old = json.load(open(p)) if os.path.exists(p) else {}
+repo, branch, commit, ver = sys.argv[1:5]
+json.dump({'version': ver, 'commit': commit,
+           'repo': repo or old.get('repo') or 'andreifaraonul/mailpanel',
+           'branch': branch or old.get('branch') or 'main',
+           'installed': int(time.time())}, open(p, 'w'), indent=2)
+PY
+chmod 644 /etc/mailpanel/version.json
+cat > /etc/systemd/system/mailpanel-update.service <<'EOF'
+[Unit]
+Description=MailPanel - actualizare automată de pe GitHub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/mailpanel/bin/mailpanel-update --auto
+TimeoutStartSec=1800
+EOF
+cat > /etc/systemd/system/mailpanel-update.timer <<'EOF'
+[Unit]
+Description=MailPanel - verificare zilnică de actualizări
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=2h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+case "${MP_AUTO_UPDATE:-}" in
+  1) systemctl enable -q --now mailpanel-update.timer ;;
+  0) systemctl disable -q --now mailpanel-update.timer 2>/dev/null || true ;;
+  *) [ $FIRST_VJ = 1 ] && systemctl enable -q --now mailpanel-update.timer ;;
+esac
+echo "AUTO_UPDATE $(systemctl is-enabled mailpanel-update.timer 2>/dev/null || echo disabled)"
+
 echo ">>> Gata"

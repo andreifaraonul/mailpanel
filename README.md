@@ -9,6 +9,9 @@ Server de mail complet, multi-domeniu, cu **webmail** și **panou de administrar
 - DKIM generat automat pentru fiecare domeniu și verificare DNS live (MX, SPF, DKIM, DMARC, A, PTR)
 - Certificat SSL gratuit Let's Encrypt, reînnoit automat
 - Webmail: dosare, căutare, atașamente, răspuns / redirecționare, ciorne, spam, semnătură
+- **Mesajele apar live**: lista și numărul de necitite se actualizează singure la câteva secunde, cu notificări pe desktop
+- **De unde a venit mesajul**: serverul și IP-ul expeditorului, criptarea TLS, traseul complet, verificare SPF / DKIM / DMARC și avertizare la mesaje care pot fi false
+- Mesajele text se afișează curat: linkuri clickabile, textul citat strâns, semnătura estompată
 - **Răspuns automat** (concediu / absență) cu perioadă de început și sfârșit, setat de fiecare utilizator din webmail sau de admin din panou
 - **Redirecționare automată** a mailurilor primite către alte adrese (cu sau fără copie păstrată)
 - Merge cu orice aplicație: Outlook, Thunderbird, Apple Mail, Gmail, telefon (**IMAP**, **POP3**, **SMTP**, **ManageSieve**)
@@ -57,13 +60,22 @@ Variabile disponibile: `MP_DOMAIN`, `MP_HOST`, `MP_WEBMAIL_HOST`, `MP_ADMIN_HOST
 
 ### Actualizare
 
-Pe un server unde MailPanel e deja instalat, aduce ultima versiune fără nicio întrebare:
+Pe server, o singură comandă aduce ultima versiune de pe GitHub:
+
+```bash
+mailctl update            # actualizează acum (sau: mailpanel-update)
+mailctl update-check      # doar verifică dacă există ceva nou
+mailctl auto-update on    # actualizare automată zilnică (noaptea); "off" o oprește
+```
+
+Același lucru se face din panou: **Server & SSL → Actualizări** (verifică, actualizează, pornește / oprește actualizările automate).
+Actualizările automate sunt pornite implicit la instalare. Setările, domeniile, adresele, mailurile și conturile de admin rămân neatinse.
+
+Serverele instalate înainte de versiunea 2.3 primesc aceste comenzi după o singură actualizare manuală:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/andreifaraonul/mailpanel/main/setup.sh | sudo bash -s -- --update
 ```
-
-Setările, domeniile, adresele, mailurile și conturile de admin rămân neatinse.
 
 ## După instalare
 
@@ -99,6 +111,7 @@ mailctl list                          # domenii, adrese, redirecționări
 mailctl dns firma.ro                  # înregistrările DNS necesare
 mailctl mailbox-passwd user@firma.ro  # resetare parolă
 mailctl admin-passwd admin            # resetare parolă panou
+mailctl version                       # versiunea instalată
 ```
 
 ## Porturi

@@ -2,7 +2,7 @@
 {% from '_ui.html' import theme_btn with context %}
 {% block bodyclass %}webmail{% endblock %}
 {% block body %}
-<div class="shell">
+<div class="shell" data-poll="{{ url_for('webmail.api_state') }}">
   <aside class="side">
     <a class="brand" href="{{ url_for('webmail.mailbox') }}"><span class="brand-mark">{{ icon('mail') }}</span><span>Webmail<small>{{ me.split('@')[1] if me else '' }}</small></span></a>
     <a class="btn primary block compose-btn" href="{{ url_for('webmail.compose') }}">{{ icon('pen') }} Mesaj nou</a>
@@ -10,7 +10,7 @@
       {% set icons = {'inbox':'inbox','sent':'send','drafts':'draft','trash':'trash','junk':'shield-alert'} %}
       {% for f in folders %}
         {% if loop.index0 > 0 and not f.special and loop.previtem.special %}<div class="nav-label">Dosarele mele</div>{% endif %}
-        <a href="{{ url_for('webmail.mailbox', f=f.raw) }}" class="{{ 'on' if cur == f.raw }}">
+        <a href="{{ url_for('webmail.mailbox', f=f.raw) }}" class="{{ 'on' if cur == f.raw }}" data-folder="{{ f.raw }}" data-count="{{ 0 if f.special in ('sent','trash','drafts') else 1 }}">
           {{ icon(icons.get(f.special, 'folder')) }}<span class="label">{{ f.label }}</span>
           {% if f.unseen and f.special not in ('sent','trash','drafts') %}<span class="badge">{{ f.unseen }}</span>{% endif %}
         </a>

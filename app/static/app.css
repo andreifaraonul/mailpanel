@@ -333,3 +333,52 @@ body.webmail{overflow:hidden}
 @media (max-width:980px){.grid2-gap .ar-form{grid-template-columns:1fr}}
 .grid2>div>.card+.card{margin-top:22px}
 .table-wrap+.kv{margin-top:16px}
+
+/* ---- live list ---- */
+.live-dot{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;margin-left:4px}
+.live-dot i{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 60%,transparent);animation:livepulse 2s infinite}
+@keyframes livepulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 55%,transparent)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.msg.fresh{animation:freshrow 2.6s ease-out}
+@keyframes freshrow{0%{background:color-mix(in srgb,var(--primary) 22%,transparent)}100%{background:transparent}}
+.nav .badge.pop{animation:badgepop .45s ease-out}
+@keyframes badgepop{0%{transform:scale(1)}40%{transform:scale(1.35)}100%{transform:scale(1)}}
+.hidden{display:none!important}
+
+/* ---- read view: origin panel + body ---- */
+.origin{padding:12px 28px 0}
+.origin-box{border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden}
+.origin-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 14px;font-size:13px;font-weight:550;cursor:pointer;list-style:none;color:var(--text-2)}
+.origin-bar::-webkit-details-marker{display:none}
+.origin-bar.loading{border:1px dashed var(--border);border-radius:12px;color:var(--muted);cursor:default;font-weight:400}
+.origin-bar.ok{background:var(--ok-soft);color:var(--ok-text)}
+.origin-bar.warn{background:var(--warn-soft);color:var(--warn-text)}
+.origin-bar.bad{background:var(--bad-soft);color:var(--bad-text)}
+.origin-bar.none{background:var(--surface-2,var(--hover))}
+.origin-bar .v{margin-right:4px}
+.origin-bar .chip{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:99px;background:color-mix(in srgb,currentColor 10%,transparent);font-size:11.5px;font-weight:600}
+.origin-bar .chip svg.i{width:13px;height:13px}
+.origin-bar .spacer{flex:1}
+.origin-bar .more{display:inline-flex;align-items:center;gap:2px;font-size:12px;opacity:.85}
+.origin-box[open] .origin-bar .more svg.i{transform:rotate(90deg)}
+.origin-body{padding:16px 16px 14px;border-top:1px solid var(--border)}
+.origin-body .callout{margin:0 0 14px}
+.origin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:18px}
+.origin-body h4{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);display:flex;align-items:center;gap:6px}
+.origin-body h4.mt{margin-top:18px}
+.kv.sm{font-size:12.5px;gap:6px 12px}
+.kv.sm dd{font-weight:500;min-width:0;overflow-wrap:anywhere}
+.kv.sm code{font-size:11.5px}
+code.wrap,.wrap{overflow-wrap:anywhere;white-space:normal}
+.hops{list-style:none;margin:0;padding:0 0 0 6px;position:relative;font-size:12.5px}
+.hops li{display:flex;gap:12px;position:relative;padding:0 0 12px}
+.hops li::before{content:"";position:absolute;left:4px;top:14px;bottom:-2px;width:2px;background:var(--border)}
+.hops li:last-child::before{display:none}
+.hops .dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--primary);margin-top:4px;box-shadow:0 0 0 3px var(--primary-soft)}
+.hops li:last-child .dot{background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft)}
+.hops .pill{font-size:10.5px;padding:1px 7px}
+.origin-body .row-actions{margin-top:6px}
+.frame-wrap{padding:16px 28px 32px;display:block;flex:none}
+.body-frame{display:block;width:100%;height:220px;min-height:0;border:1px solid var(--border);border-radius:14px;background:#fff;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+@media (max-width:720px){.origin{padding:10px 14px 0}.frame-wrap{padding:12px 10px 24px}}
+.logbox{max-height:260px;overflow:auto;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.5;white-space:pre-wrap;margin:8px 0 0}
+.actions .inline{display:inline-flex}

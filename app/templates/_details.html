@@ -1,0 +1,77 @@
+{# Origin / authenticity panel for one message. d = msginfo.analyze(...) #}
+{% set vic = {'ok': 'shield-check', 'warn': 'alert', 'bad': 'shield-alert', 'none': 'shield'} %}
+{% macro res(r) -%}
+  {%- set cls = {'pass': 'ok', 'fail': 'bad', 'softfail': 'warn', 'neutral': 'plain', 'none': 'plain', 'permerror': 'bad',
+                 'temperror': 'warn', 'neverificat': 'plain', 'policy': 'warn'}.get(r, 'plain') -%}
+  {%- set lbl = {'pass': 'trecut', 'fail': 'eșuat', 'softfail': 'eșuat parțial', 'neutral': 'neutru', 'none': 'lipsă',
+                 'permerror': 'eroare', 'temperror': 'eroare temporară', 'neverificat': 'neverificat'}.get(r, r) -%}
+  <span class="pill {{ cls }}">{{ lbl }}</span>
+{%- endmacro %}
+<details class="origin-box">
+  <summary class="origin-bar {{ d.verdict[0] }}">
+    {{ icon(vic[d.verdict[0]], 'sm') }}<span class="v">{{ d.verdict[1] }}</span>
+    {% if d.entry and d.entry.tls %}<span class="chip" title="Conexiune criptată la primire">{{ icon('lock', 'sm') }} TLS</span>{% endif %}
+    {% for s in d.dkim if s.result == 'pass' %}{% if loop.first %}<span class="chip" title="Semnătură DKIM validă">{{ icon('certificate', 'sm') }} DKIM {{ s.d }}</span>{% endif %}{% endfor %}
+    {% if d.list %}<span class="chip" title="Mesaj trimis către o listă / newsletter">{{ icon('users', 'sm') }} listă</span>{% endif %}
+    <span class="spacer"></span><span class="more">Detalii {{ icon('chevron-right', 'sm') }}</span>
+  </summary>
+  <div class="origin-body">
+    {% if d.reply_mismatch %}<div class="callout warn">{{ icon('alert') }}<div>Răspunsurile merg la <b>{{ d.reply_to }}</b>, alt domeniu decât al expeditorului ({{ d.from_domain }}). Fii atent dacă ți se cer date sau plăți.</div></div>{% endif %}
+    <div class="origin-grid">
+      <section>
+        <h4>{{ icon('user', 'sm') }} Expeditor</h4>
+        <dl class="kv sm">
+          <dt>De la</dt><dd>{% if d.from_name %}{{ d.from_name }} {% endif %}<code>{{ d.from_addr or '—' }}</code></dd>
+          {% if d.reply_to %}<dt>Răspuns către</dt><dd><code>{{ d.reply_to }}</code></dd>{% endif %}
+          {% if d.return_path %}<dt>Plic (Return-Path)</dt><dd><code>{{ d.return_path }}</code></dd>{% endif %}
+          {% if d.sender %}<dt>Sender</dt><dd><code>{{ d.sender }}</code></dd>{% endif %}
+          {% if d.mailer %}<dt>Aplicație</dt><dd>{{ d.mailer }}</dd>{% endif %}
+          <dt>Mărime</dt><dd>{{ size|size }}</dd>
+          {% if d.message_id %}<dt>Message-ID</dt><dd><code class="wrap">{{ d.message_id }}</code></dd>{% endif %}
+          {% if d.list_unsub %}<dt>Dezabonare</dt><dd class="muted small wrap">{{ d.list_unsub[:160] }}</dd>{% endif %}
+        </dl>
+      </section>
+      <section>
+        <h4>{{ icon('server', 'sm') }} De unde a venit</h4>
+        <dl class="kv sm">
+          {% if d.local %}
+            <dt>Origine</dt><dd>acest server{% if d.authenticated %}, trimis de un cont autentificat{% endif %}</dd>
+          {% elif d.entry %}
+            <dt>Server expeditor</dt><dd><code>{{ d.entry.rdns or d.entry.from }}</code></dd>
+            <dt>IP</dt><dd><code>{{ d.entry.ip or '?' }}</code></dd>
+            {% if d.entry.from and d.entry.from != d.entry.rdns %}<dt>Se prezintă ca (HELO)</dt><dd><code>{{ d.entry.from }}</code></dd>{% endif %}
+            <dt>Criptare</dt><dd>{% if d.entry.tls %}{{ icon('lock', 'sm') }} {{ d.entry.tls }}{% else %}<span class="pill warn">necriptat</span>{% endif %}</dd>
+            {% if d.entry.date %}<dt>Primit la</dt><dd>{{ d.entry.date.strftime('%d.%m.%Y %H:%M:%S') }}</dd>{% endif %}
+            {% if d.transit is not none and d.hops|length > 1 %}<dt>Timp de livrare</dt><dd>{{ d.transit }} s prin {{ d.hops|length }} servere</dd>{% endif %}
+          {% else %}
+            <dt>Origine</dt><dd class="muted">necunoscută</dd>
+          {% endif %}
+        </dl>
+      </section>
+      <section>
+        <h4>{{ icon('shield-check', 'sm') }} Autentificare</h4>
+        {% if d.local %}
+          <p class="muted small" style="margin:0">Mesajul a fost trimis de pe acest server, deci nu trece prin verificările pentru mail extern.</p>
+        {% else %}
+        <dl class="kv sm">
+          <dt>SPF</dt><dd>{% if d.spf %}{{ res(d.spf.result) }} <span class="muted small">{{ d.spf.domain }}{% if d.spf.ip %} · {{ d.spf.ip }}{% endif %}</span>{% else %}{{ res('none') }}{% endif %}</dd>
+          <dt>DKIM</dt><dd>{% for s in d.dkim %}<div>{{ res(s.result) }} <span class="muted small">d={{ s.d }}{% if s.s %} · s={{ s.s }}{% endif %}{% if s.a %} · {{ s.a }}{% endif %}</span></div>{% else %}{{ res('none') }} <span class="muted small">mesaj nesemnat</span>{% endfor %}</dd>
+          <dt>DMARC</dt><dd>{% if d.dmarc %}{{ res(d.dmarc.result) }} <span class="muted small">{% if d.dmarc.policy %}politica {{ d.dmarc.policy }}{% else %}domeniul nu are DMARC{% endif %}{% if d.dmarc.result == 'pass' %} · aliniat prin {{ 'DKIM' if d.dmarc.aligned_dkim else 'SPF' }}{% endif %}</span>{% else %}{{ res('none') }}{% endif %}</dd>
+        </dl>
+        {% if d.live %}<p class="muted small" style="margin:8px 0 0">{{ icon('info', 'sm') }} Verificat acum (mesajul a fost primit înainte de activarea verificării la primire).</p>{% endif %}
+        {% endif %}
+      </section>
+    </div>
+    {% if d.hops %}
+    <h4 class="mt">{{ icon('activity', 'sm') }} Traseul mesajului <span class="muted small">(de la expeditor până la tine)</span></h4>
+    <ol class="hops">
+      {% for h in d.hops %}
+      <li><span class="dot"></span><div><b>{{ h.rdns or h.from or '—' }}</b>{% if h.ip %} <code>{{ h.ip }}</code>{% endif %}
+        <span class="muted"> → {{ h.by or '?' }}</span>{% if h.with %} <span class="pill plain">{{ h.with }}</span>{% endif %}{% if h.tls %} <span class="pill ok" title="{{ h.tls }}">TLS</span>{% endif %}
+        {% if h.date %}<div class="muted small">{{ h.date.strftime('%d.%m.%Y %H:%M:%S %z') }}</div>{% endif %}</div></li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+    <div class="row-actions"><a class="btn sm" href="{{ url_for('webmail.source', f=folder, uid=uid) }}">{{ icon('code', 'sm') }} Descarcă mesajul original (.eml)</a></div>
+  </div>
+</details>

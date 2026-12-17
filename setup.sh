@@ -12,7 +12,7 @@
 # (safe for "curl | bash").
 set -uo pipefail
 export LC_ALL=C.UTF-8 LANG=C.UTF-8 DEBIAN_FRONTEND=noninteractive
-VERSION="2.2"
+VERSION="2.3"
 MP_REPO=${MP_REPO:-andreifaraonul/mailpanel}
 MP_BRANCH=${MP_BRANCH:-main}
 
@@ -164,8 +164,10 @@ update_only() {
   local h; h=$(python3 -c "import json;print(json.load(open('/etc/mailpanel/config.json')).get('hostname',''))" 2>/dev/null)
   echo
   printf "  ${G}${B}Actualizare completă${N} ${D}(v%s)${N}\n\n" "$VERSION"
-  printf "  ${B}Răspuns automat${N}   Webmail → Răspuns automat   ${D}(sau din panou, la fiecare adresă)${N}\n"
-  printf "  ${B}Aplicații de mail${N} IMAP %s:993 · POP3 :995 · SMTP :465 / :587 · Sieve :4190\n\n" "$h"
+  local au; au=$(grep '^AUTO_UPDATE' "$LOG" | tail -1 | awk '{print $2}')
+  printf "  ${B}Versiune${N}          %s\n" "$(cat /opt/mailpanel/VERSION 2>/dev/null)"
+  printf "  ${B}Actualizări auto${N}  %s\n" "$([ "$au" = enabled ] && echo 'pornite (zilnic, noaptea)' || echo 'oprite  (pornește-le cu: mailctl auto-update on)')"
+  printf "  ${B}Actualizare manuală${N} mailctl update   ${D}(sau din panou: Server & SSL → Actualizări)${N}\n\n"
 }
 
 main() {
@@ -181,11 +183,16 @@ elif [ -f "$SELF" ] && [ -f "$(dirname "$SELF")/install.sh" ] && [ -d "$(dirname
 else
   # started from a URL: download the latest version from GitHub
   [ "$(id -u)" = 0 ] || die "Rulează installerul ca root (pune sudo în fața lui bash)."
-  local url="https://github.com/$MP_REPO/archive/refs/heads/$MP_BRANCH.tar.gz"
   printf "  ${C}i${N}  Descarc MailPanel de pe github.com/%s …\n" "$MP_REPO"
-  if ! command -v curl >/dev/null && ! command -v wget >/dev/null; then
+  if ! command -v curl >/dev/null; then
     apt-get update -qq >/dev/null 2>&1; apt-get install -y -qq curl ca-certificates >/dev/null 2>&1 </dev/null
   fi
+  # pin the exact commit, so the installed version is known (used by mailpanel-update)
+  local ref=${MP_REF:-}
+  [ -n "$ref" ] || ref=$(curl -fsS --max-time 20 -H 'Accept: application/vnd.github.sha' \
+      "https://api.github.com/repos/$MP_REPO/commits/$MP_BRANCH" 2>/dev/null | grep -Eo '^[0-9a-f]{40}$' || true)
+  export MP_COMMIT=$ref MP_REPO MP_BRANCH
+  local url="https://github.com/$MP_REPO/archive/${ref:-refs/heads/$MP_BRANCH}.tar.gz"
   if command -v curl >/dev/null; then curl -fsSL "$url" | tar xz -C "$WORK"
   else wget -qO- "$url" | tar xz -C "$WORK"; fi
   SRC=$(dirname "$(ls -d "$WORK"/*/install.sh 2>/dev/null | head -1)")
@@ -261,8 +268,11 @@ else
 fi
 
 section "05" "Opțiuni"
-FW=0; SETHOST=1; ADD_DOMAIN=0; FIRST_BOX=""
+FW=0; SETHOST=1; ADD_DOMAIN=0; FIRST_BOX=""; AUTOUPD=${MP_AUTO_UPDATE:-1}
 ask_yn "Activez firewall-ul (UFW) cu porturile necesare deschise? (SSH rămâne deschis)" y && FW=1
+if [ -z "${MP_AUTO_UPDATE:-}" ]; then
+  ask_yn "Actualizări automate de pe GitHub (verificare zilnică, noaptea)?" y && AUTOUPD=1 || AUTOUPD=0
+fi
 ask_yn "Setez numele sistemului (hostname) la $HOST?" y || SETHOST=0
 if ask_yn "Adaug domeniul $DOMAIN în panou acum?" y; then
   ADD_DOMAIN=1
@@ -273,7 +283,8 @@ fi
 section "06" "Rezumat"
 printf "  %-22s ${B}%s${N}\n" "Server mail (MX):" "$HOST" "Webmail:" "https://$WEBMAIL_HOST" \
   "Panou admin:" "${ADMIN_HOST:+https://$ADMIN_HOST  +  }https://$PUBIP:8443" "IP public:" "$PUBIP" \
-  "Admin:" "${ADMIN_USER:-(conturile existente)}" "Firewall:" "$([ $FW = 1 ] && echo activ || echo neschimbat)"
+  "Admin:" "${ADMIN_USER:-(conturile existente)}" "Firewall:" "$([ $FW = 1 ] && echo activ || echo neschimbat)" \
+  "Actualizări automate:" "$([ "$AUTOUPD" = 1 ] && echo da || echo nu)"
 [ $ADD_DOMAIN = 1 ] && printf "  %-22s ${B}%s${N}\n" "Domeniu adăugat:" "$DOMAIN${FIRST_BOX:+  (adresa $FIRST_BOX@$DOMAIN)}"
 echo
 ask_yn "Pornesc instalarea?" y || { echo; info "Instalare anulată."; exit 0; }
@@ -298,7 +309,7 @@ fi
 # ---------- install ----------
 section "08" "Instalare"
 export MP_HOST=$HOST MP_WEBMAIL_HOST=$WEBMAIL_HOST MP_ADMIN_HOST=$ADMIN_HOST MP_PUBLIC_IP=$PUBIP \
-  MP_ADMIN_USER=$ADMIN_USER MP_ADMIN_PASS=$ADMIN_PASS MP_SET_HOSTNAME=$SETHOST
+  MP_ADMIN_USER=$ADMIN_USER MP_ADMIN_PASS=$ADMIN_PASS MP_SET_HOSTNAME=$SETHOST MP_AUTO_UPDATE=$AUTOUPD
 run_install
 GEN=$(grep '^ADMIN_GENERATED' "$LOG" | tail -1 || true)
 if [ -n "$GEN" ]; then ADMIN_USER=$(echo "$GEN" | awk '{print $2}'); ADMIN_PASS=$(echo "$GEN" | awk '{print $3}'); fi
@@ -364,7 +375,8 @@ echo
 printf "  ${B}Pune în DNS-ul domeniului %s:${N}\n" "$DOMAIN"
 sed -n '/^Înregistrări DNS/,/^$/p' "$INFO" | tail -n +2 | sed "s/^/  /"
 printf "  ${D}Toate datele sunt salvate în %s (doar root le poate citi).${N}\n" "$INFO"
-printf "  ${D}În panou, la fiecare domeniu, butonul „Verifică DNS acum” îți arată ce mai lipsește.${N}\n\n"
+printf "  ${D}În panou, la fiecare domeniu, butonul „Verifică DNS acum” îți arată ce mai lipsește.${N}\n"
+printf "  ${D}Actualizare oricând: ${N}mailctl update${D}   (automat zilnic: %s)${N}\n\n" "$([ "$AUTOUPD" = 1 ] && echo pornit || echo oprit)"
 }
 
 main "$@"

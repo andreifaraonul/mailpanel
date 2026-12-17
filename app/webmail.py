@@ -21,9 +21,10 @@ from xml.sax.saxutils import escape as xesc
 
 from cryptography.fernet import Fernet, InvalidToken
 from flask import (Blueprint, render_template, request, session, redirect, url_for, flash, g,
-                   abort, Response)
+                   abort, Response, jsonify)
 
 import autoreply as ar
+import msginfo
 from common import (CONFIG, cfg, get_db, hash_password, verify_password, rate_limited, record_fail,
                     password_problem, new_csrf, normalize_domain)
 
@@ -225,6 +226,20 @@ class Mailbox:
             return int(m1.group(1)) if m1 else 0, int(m2.group(1)) if m2 else 0
         except Exception:
             return 0, 0
+
+    def state(self, raw):
+        """Change signature of a folder: count, next uid, unseen, modseq (flag changes)."""
+        for items in ('(MESSAGES UIDNEXT UNSEEN HIGHESTMODSEQ)', '(MESSAGES UIDNEXT UNSEEN)'):
+            try:
+                typ, data = self.c.status(q(raw), items)
+            except imaplib.IMAP4.error:
+                continue
+            if typ != 'OK':
+                continue
+            txt = b' '.join(x if isinstance(x, bytes) else b' '.join(x) for x in data if x).decode(errors='replace')
+            vals = dict((k, int(v)) for k, v in re.findall(r'(MESSAGES|UIDNEXT|UNSEEN|HIGHESTMODSEQ) (\d+)', txt))
+            return vals
+        return {}
 
     def quota(self):
         try:
@@ -493,7 +508,55 @@ def mailbox():
     sb = sidebar(f)
     fo = g.mb.folder(f) or {'label': utf7_decode(f), 'special': None}
     return render_template('wm_list.html', msgs=msgs, total=len(uids), page=page, pages=pages, q=qs,
-                           folder=f, flabel=fo['label'], fspecial=fo['special'], **sb)
+                           folder=f, flabel=fo['label'], fspecial=fo['special'], sig=folder_sig(f),
+                           maxuid=max(uids) if uids else 0, **sb)
+
+
+def folder_sig(raw):
+    st = g.mb.state(raw)
+    return '%d-%d-%d-%d' % (st.get('MESSAGES', 0), st.get('UIDNEXT', 0), st.get('UNSEEN', 0), st.get('HIGHESTMODSEQ', 0))
+
+
+@bp.route('/api/state')
+def api_state():
+    """Live refresh (polled every few seconds): unread counters and, when the folder changed, new rows."""
+    cred = credentials()
+    if not cred:
+        return jsonify({'auth': False}), 401
+    try:
+        g.mb = Mailbox(*cred)
+    except Exception:
+        return jsonify({'auth': False}), 401
+    try:
+        out = {'auth': True}
+        f = request.args.get('f', '')
+        if f and request.args.get('list') == '1' and g.mb.folder(f):
+            sig = folder_sig(f)
+            out['sig'] = sig
+            if sig != request.args.get('sig', ''):
+                page = max(1, request.args.get('p', 1, type=int))
+                uids = g.mb.search(f)
+                pages = max(1, math.ceil(len(uids) / PER_PAGE))
+                page = min(page, pages)
+                msgs = g.mb.headers(uids[(page - 1) * PER_PAGE:page * PER_PAGE])
+                fo = g.mb.folder(f)
+                since = request.args.get('since', 0, type=int)
+                out.update(total=len(uids), maxuid=max(uids) if uids else 0, html=render_template(
+                    '_msglist.html', msgs=msgs, folder=f, fspecial=fo['special'], q='', since=since))
+                if since and fo['special'] == 'inbox':
+                    out['new'] = [{'from': m['from'], 'subject': m['subject'], 'uid': m['uid'],
+                                   'url': url_for('webmail.read', f=f, uid=m['uid'])}
+                                  for m in msgs if m['uid'] > since and not m['seen']][:5]
+        # counters last, so they are never older than the list above
+        counts = {}
+        for fo in g.mb.folders():
+            counts[fo['raw']] = g.mb.status(fo['raw'])[1]
+        out.update(unseen=counts, inbox=counts.get('INBOX', 0))
+        resp = jsonify(out)
+        resp.headers['Cache-Control'] = 'no-store'
+        return resp
+    finally:
+        g.mb.close()
 
 @bp.route('/read')
 @login_required
@@ -508,6 +571,23 @@ def read():
     return render_template('wm_read.html', m=info, uid=uid, folder=f, fspecial=fo['special'],
                            img=request.args.get('img') == '1', **sidebar(f))
 
+
+@bp.route('/details')
+@login_required
+def details():
+    """Origin / authenticity panel for one message (HTML fragment, loaded by the read view)."""
+    f = request.args.get('f', 'INBOX')
+    uid = request.args.get('uid', type=int) or abort(404)
+    raw, _ = g.mb.fetch(f, uid)
+    msg = PARSER.parsebytes(raw)
+    try:
+        info = msginfo.analyze(msg, raw, cfg().get('hostname', ''))
+    except Exception:
+        abort(500)
+    resp = Response(render_template('_details.html', d=info, size=len(raw), folder=f, uid=uid))
+    resp.headers['Cache-Control'] = 'private, max-age=300'
+    return resp
+
 @bp.route('/body')
 @login_required
 def body():
@@ -516,10 +596,7 @@ def body():
     img = request.args.get('img') == '1'
     raw, _ = g.mb.fetch(f, uid)
     parts = extract(PARSER.parsebytes(raw))
-    style = ('<style>body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:14px;'
-             'color:#1f2937;margin:18px;word-wrap:break-word;line-height:1.5}img{max-width:100%;height:auto}'
-             'pre{white-space:pre-wrap;font-family:inherit;margin:0}blockquote{border-left:3px solid #ddd;'
-             'margin:0;padding-left:12px;color:#555}a{color:#2563eb}</style>')
+    style = BODY_CSS
     if parts['html']:
         h = parts['html']
         for cid, part in parts['cids'].items():
@@ -527,18 +604,91 @@ def body():
             if len(data) < 5 * 1024 * 1024:
                 h = h.replace('cid:' + cid, 'data:%s;base64,%s' % (part.get_content_type(),
                                                                     base64.b64encode(data).decode()))
-        doc = '<!doctype html><html><head><meta charset="utf-8"><base target="_blank">%s</head><body>%s</body></html>' % (style, h)
+        doc = ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+               '<base target="_blank">%s</head><body class="html">%s</body></html>' % (style, h))
     else:
-        t = html.escape(parts['text'] or '')
-        t = re.sub(r'(https?://[^\s<>&"]+)', r'<a href="\1">\1</a>', t)
-        doc = '<!doctype html><html><head><meta charset="utf-8"><base target="_blank">%s</head><body><pre>%s</pre></body></html>' % (style, t)
+        doc = ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+               '<base target="_blank">%s</head><body class="text"><div class="t">%s</div></body></html>'
+               % (style, text_to_html(parts['text'] or '')))
     resp = Response(doc, mimetype='text/html')
     src = 'data: https: http:' if img else 'data:'
+    # no scripts, no forms, no plugins; the iframe itself is sandboxed without allow-scripts
     resp.headers['Content-Security-Policy'] = (
-        "default-src 'none'; img-src %s; style-src 'unsafe-inline'%s; font-src data:; "
-        "frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox" % (src, ' https: http:' if img else ''))
+        "default-src 'none'; img-src %s; style-src 'unsafe-inline'%s; font-src data:%s; "
+        "form-action 'none'; frame-ancestors 'self'" % (src, ' https: http:' if img else '', ' https:' if img else ''))
     resp.headers['Cache-Control'] = 'private, no-store'
     return resp
+
+BODY_CSS = '''<style>
+html,body{height:auto!important;min-height:0!important}
+body{margin:0;padding:22px 26px;background:#fff;color:#1f2937;font:14.5px/1.65 -apple-system,"Segoe UI",Roboto,
+  "Helvetica Neue",Arial,sans-serif;word-wrap:break-word;overflow-wrap:anywhere;-webkit-text-size-adjust:100%}
+body.html{padding:18px}
+img{max-width:100%;height:auto}
+a{color:#4f46e5}
+pre{white-space:pre-wrap}
+.t{max-width:78ch;white-space:pre-wrap}
+.t p{margin:0 0 .9em}
+blockquote,.gmail_quote{margin:.6em 0;padding:.1em 0 .1em 14px;border-left:3px solid #c7d2fe;color:#4b5563}
+blockquote blockquote{border-left-color:#e5e7eb}
+details.q{margin:.4em 0}
+details.q>summary{display:inline-block;cursor:pointer;list-style:none;padding:0 10px;border-radius:99px;
+  background:#eef2ff;color:#4f46e5;font-size:12px;font-weight:600;line-height:20px;letter-spacing:.1em}
+details.q>summary::-webkit-details-marker{display:none}
+.sig{color:#6b7280;margin-top:1.2em;padding-top:.8em;border-top:1px solid #e5e7eb;font-size:13.5px}
+</style>'''
+
+URL_RE = re.compile(r'(https?://[^\s<>"\']+[^\s<>"\'.,;:!?)\]])|([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})')
+
+
+def _linkify(line):
+    out, pos = [], 0
+    for m in URL_RE.finditer(line):
+        out.append(html.escape(line[pos:m.start()]))
+        if m.group(1):
+            out.append('<a href="%s">%s</a>' % (html.escape(m.group(1)), html.escape(m.group(1))))
+        else:
+            out.append('<a href="mailto:%s">%s</a>' % (html.escape(m.group(2)), html.escape(m.group(2))))
+        pos = m.end()
+    out.append(html.escape(line[pos:]))
+    return ''.join(out)
+
+
+def _render_lines(lines, depth=0):
+    out, i = [], 0
+    while i < len(lines):
+        if lines[i].startswith('>'):
+            j = i
+            while j < len(lines) and (lines[j].startswith('>') or (not lines[j].strip() and j + 1 < len(lines)
+                                                                    and lines[j + 1].startswith('>'))):
+                j += 1
+            inner = [re.sub(r'^> ?', '', x) for x in lines[i:j]]
+            quote = '<blockquote>%s</blockquote>' % _render_lines(inner, depth + 1)
+            out.append('<details class="q"><summary title="Arată textul citat">&middot;&middot;&middot;</summary>%s</details>'
+                       % quote if depth == 0 else quote)
+            i = j
+        else:
+            j = i
+            while j < len(lines) and not lines[j].startswith('>'):
+                j += 1
+            out.append('\n'.join(_linkify(x) for x in lines[i:j]))
+            i = j
+    return ''.join(out)
+
+
+def text_to_html(text):
+    """Plain-text mail -> readable HTML: links, collapsible quotes, dimmed signature."""
+    lines = text.replace('\r\n', '\n').replace('\r', '\n').rstrip().split('\n')
+    sig = []
+    for k, line in enumerate(lines):
+        if line in ('-- ', '--') and len(lines) - k <= 25:
+            lines, sig = lines[:k], lines[k + 1:]
+            break
+    body = _render_lines(lines).strip('\n')
+    if sig:
+        body += '<div class="sig">%s</div>' % '\n'.join(_linkify(x) for x in sig)
+    return body
+
 
 def download_name(fn):
     ascii_fn = re.sub(r'[^A-Za-z0-9._-]+', '_', fn) or 'fisier'

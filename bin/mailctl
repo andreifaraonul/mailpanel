@@ -11,6 +11,10 @@
   mailctl hostname <mail.domeniu.ro>      schimbă hostname-ul serverului de mail
   mailctl ssl [nume_suplimentare...]      certificat Let's Encrypt pentru hostname (+ extra)
   mailctl dns <domeniu>                   afișează înregistrările DNS necesare
+  mailctl update                          actualizează MailPanel la ultima versiune de pe GitHub
+  mailctl update-check                    verifică dacă există o versiune nouă
+  mailctl auto-update on|off|status       actualizări automate zilnice
+  mailctl version                         versiunea instalată
 """
 import getpass
 import os
@@ -122,6 +126,30 @@ def main(argv):
         print('TXT  %-32s %s' % ('mail._domainkey.' + dom, dkim))
         print('TXT  %-32s v=DMARC1; p=quarantine; rua=mailto:postmaster@%s; fo=1' % ('_dmarc.' + dom, dom))
         print('PTR  %-32s %s  (setat la furnizorul IP-ului)' % (c['public_ip'], c['hostname']))
+    elif cmd in ('update', 'update-check'):
+        extra = ['--check'] if cmd == 'update-check' else [a for a in args if a == '--force']
+        sys.exit(subprocess.run(['/opt/mailpanel/bin/mailpanel-update'] + extra).returncode)
+    elif cmd == 'auto-update':
+        what = args[0] if args else 'status'
+        if what in ('on', 'off'):
+            helper('auto-update', what)
+        on = subprocess.run(['systemctl', 'is-enabled', 'mailpanel-update.timer'], capture_output=True,
+                            text=True).stdout.strip() == 'enabled'
+        print('Actualizări automate:', 'pornite (zilnic, între 04:00 și 06:00)' if on else 'oprite')
+        if on:
+            nxt = subprocess.run(['systemctl', 'show', 'mailpanel-update.timer', '-p', 'NextElapseUSecRealtime',
+                                  '--value'], capture_output=True, text=True).stdout.strip()
+            if nxt:
+                print('Următoarea verificare:', nxt)
+    elif cmd == 'version':
+        import json
+        try:
+            v = json.load(open('/etc/mailpanel/version.json'))
+        except (OSError, ValueError):
+            v = {}
+        ver = open('/opt/mailpanel/VERSION').read().strip() if os.path.exists('/opt/mailpanel/VERSION') else '?'
+        print('MailPanel v%s%s' % (ver, (' (%s)' % v['commit'][:7]) if v.get('commit') else ''))
+        print('Sursă: github.com/%s (%s)' % (v.get('repo', 'andreifaraonul/mailpanel'), v.get('branch', 'main')))
     else:
         print(__doc__)
         sys.exit(1)

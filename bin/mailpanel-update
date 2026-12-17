@@ -1,0 +1,94 @@
+#!/bin/bash
+# MailPanel - actualizare de pe GitHub.
+#
+#   mailpanel-update            actualizează dacă există o versiune nouă
+#   mailpanel-update --check    doar verifică (nu schimbă nimic)
+#   mailpanel-update --force    reinstalează ultima versiune chiar dacă ești la zi
+#   mailpanel-update --auto     folosit de timer-ul zilnic (scrie doar în log)
+#
+# Datele, domeniile, adresele, mailurile și conturile de admin rămân neatinse.
+set -uo pipefail
+export LC_ALL=C.UTF-8
+VJ=/etc/mailpanel/version.json
+LOG=/var/log/mailpanel-update.log
+STATE=/var/lib/mailpanel/update-state.json
+
+usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; }
+mode=update; force=0; auto=0
+for a in "$@"; do
+  case "$a" in
+    --check) mode=check ;;
+    --force) force=1 ;;
+    --auto) auto=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Opțiune necunoscută: $a"; usage; exit 1 ;;
+  esac
+done
+[ "$(id -u)" = 0 ] || { echo "Rulează ca root (sudo mailpanel-update)."; exit 1; }
+
+jget() { python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get(sys.argv[2],''))" "$VJ" "$1" 2>/dev/null; }
+REPO=$(jget repo); REPO=${REPO:-andreifaraonul/mailpanel}
+BRANCH=$(jget branch); BRANCH=${BRANCH:-main}
+CUR=$(jget commit)
+CURV=$(cat /opt/mailpanel/VERSION 2>/dev/null | tr -d '[:space:]'); CURV=${CURV:-0}
+
+save_state() {  # available remote_sha remote_version error
+  python3 - "$STATE" "$1" "$2" "$3" "$4" <<'PY'
+import json, sys, time
+p, avail, sha, ver, err = sys.argv[1:6]
+json.dump({'checked': int(time.time()), 'available': avail == '1', 'remote_commit': sha,
+           'remote_version': ver, 'error': err}, open(p, 'w'))
+PY
+  chmod 644 "$STATE" 2>/dev/null || true
+}
+
+SHA=$(curl -fsS --max-time 20 -H 'Accept: application/vnd.github.sha' \
+      "https://api.github.com/repos/$REPO/commits/$BRANCH" 2>/dev/null | grep -Eo '^[0-9a-f]{40}$' || true)
+RV=$(curl -fsS --max-time 20 "https://raw.githubusercontent.com/$REPO/${SHA:-$BRANCH}/VERSION" 2>/dev/null \
+     | head -1 | tr -d '[:space:]' || true)
+
+avail=0
+if [ -n "$SHA" ]; then
+  [ "$SHA" != "$CUR" ] && avail=1
+elif [ -n "$RV" ]; then
+  [ "$RV" != "$CURV" ] && avail=1
+else
+  save_state 0 "" "" "GitHub nu poate fi contactat"
+  echo "Nu pot contacta GitHub (github.com/$REPO). Verifică conexiunea la internet."
+  exit 2
+fi
+save_state "$avail" "$SHA" "$RV" ""
+
+short() { [ -n "$1" ] && echo " (${1:0:7})" || true; }
+if [ "$mode" = check ]; then
+  echo "Instalat:     v$CURV$(short "$CUR")"
+  echo "Pe GitHub:    v${RV:-?}$(short "$SHA")"
+  if [ $avail = 1 ]; then echo "Există o actualizare. Rulează: mailpanel-update"; else echo "MailPanel este la zi."; fi
+  exit 0
+fi
+
+if [ $avail = 0 ] && [ $force = 0 ]; then
+  [ $auto = 1 ] || echo "MailPanel este la zi (v$CURV$(short "$CUR"))."
+  exit 0
+fi
+
+exec 9>/run/mailpanel-update.lock
+flock -n 9 || { echo "O actualizare rulează deja."; exit 3; }
+
+run() {
+  echo "=== $(date '+%Y-%m-%d %H:%M:%S') actualizare v$CURV$(short "$CUR") -> v${RV:-?}$(short "$SHA")"
+  curl -fsSL --max-time 60 "https://raw.githubusercontent.com/$REPO/${SHA:-$BRANCH}/setup.sh" -o /run/mailpanel-setup.sh \
+    || { echo "Descărcarea a eșuat."; return 1; }
+  MP_REPO=$REPO MP_BRANCH=$BRANCH MP_REF=$SHA bash /run/mailpanel-setup.sh --update </dev/null
+  local rc=$?
+  rm -f /run/mailpanel-setup.sh
+  if [ $rc = 0 ]; then echo "=== actualizare reușită"; else echo "=== actualizarea a eșuat (cod $rc)"; fi
+  return $rc
+}
+if [ $auto = 1 ]; then
+  run >>"$LOG" 2>&1; rc=$?
+else
+  run 2>&1 | tee -a "$LOG"; rc=${PIPESTATUS[0]}
+fi
+[ $rc = 0 ] && save_state 0 "$SHA" "$RV" ""
+exit $rc

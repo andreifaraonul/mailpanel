@@ -550,6 +550,22 @@ def settings():
         elif op == 'ip':
             ok, out = run_helper('set-ip', request.form.get('public_ip', '').strip())
             flash('IP public salvat.' if ok else 'IP invalid.', 'ok' if ok else 'error')
+        elif op == 'update_check':
+            ok, out = run_helper('update-check', timeout=60)
+            flash(' · '.join(l.strip() for l in out.strip().splitlines() if l.strip()) or 'Verificare eșuată.',
+                  'ok' if ok else 'error')
+            return redirect(url_for('admin.settings') + '#updates')
+        elif op == 'update_start':
+            ok, out = run_helper('update-start', 'force' if request.form.get('force') else 'normal', timeout=30)
+            flash('Actualizarea a pornit în fundal. Durează 1-3 minute; panoul se repornește singur la final.' if ok
+                  else 'Nu am putut porni actualizarea: ' + out.strip()[-300:], 'ok' if ok else 'error')
+            return redirect(url_for('admin.settings') + '#updates')
+        elif op == 'auto_update':
+            on = request.form.get('on') == '1'
+            ok, out = run_helper('auto-update', 'on' if on else 'off')
+            flash(('Actualizările automate sunt ' + ('pornite.' if on else 'oprite.')) if ok else 'Eroare: ' + out[-200:],
+                  'ok' if ok else 'error')
+            return redirect(url_for('admin.settings') + '#updates')
         elif op == 'ssl':
             names = [cfg().get('hostname', '')]
             for x in re.split(r'[\s,;]+', request.form.get('extra', '')):
@@ -562,7 +578,32 @@ def settings():
         return redirect(url_for('admin.settings'))
     ok, cert = run_helper('cert-info')
     return render_template('admin_settings.html', c=cfg(), cert=cert if ok else 'necunoscut',
-                           services=service_status(), pname=get_setting('panel_name', 'MailPanel'))
+                           services=service_status(), pname=get_setting('panel_name', 'MailPanel'), upd=update_info())
+
+
+def update_info():
+    def load(p):
+        try:
+            with open(p) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+    v = load('/etc/mailpanel/version.json')
+    st = load('/var/lib/mailpanel/update-state.json')
+    try:
+        ver = open('/opt/mailpanel/VERSION').read().strip()
+    except OSError:
+        ver = '?'
+    try:
+        auto = subprocess.run(['systemctl', 'is-enabled', 'mailpanel-update.timer'], capture_output=True,
+                              text=True, timeout=5).stdout.strip() == 'enabled'
+    except Exception:
+        auto = False
+    ok, out = run_helper('update-status', timeout=15)
+    lines = out.strip().splitlines() if ok else []
+    return {'version': ver, 'commit': v.get('commit', ''), 'repo': v.get('repo', 'andreifaraonul/mailpanel'),
+            'installed': v.get('installed'), 'auto': auto, 'state': st,
+            'running': bool(lines) and lines[0] == 'running', 'log': '\n'.join(lines[1:])}
 
 
 # ---------------- admins ----------------

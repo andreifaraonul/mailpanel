@@ -1,0 +1,18 @@
+{% from '_ui.html' import empty with context %}
+  {% if msgs %}
+  <div class="msglist">
+    {% for m in msgs %}
+    {% set link = url_for('webmail.read', f=folder, uid=m.uid) %}
+    <div class="msg {{ 'unread' if not m.seen }}{{ ' fresh' if since and m.uid > since }}" data-uid="{{ m.uid }}">
+      <label class="check"><input type="checkbox" name="uid" value="{{ m.uid }}"></label>
+      <span class="star {{ 'on' if m.flagged }}">{{ icon('star', 'sm fill' if m.flagged else 'sm') }}</span>
+      <a class="from" href="{{ link }}">{{ ('Către: ' ~ m.to) if fspecial in ('sent','drafts') else m.from }}</a>
+      <a class="subj" href="{{ link }}">{% if m.answered %}<span class="muted">{{ icon('reply', 'sm') }} </span>{% endif %}{{ m.subject }}</a>
+      <span class="att">{% if m.attach %}{{ icon('paperclip', 'sm') }}{% endif %}</span>
+      <a class="date" href="{{ link }}" title="{{ m.date_full }}">{{ m.date }}</a>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+    {{ empty('search' if q else 'inbox', 'Niciun rezultat.' if q else 'Niciun mesaj în acest dosar.') }}
+  {% endif %}
