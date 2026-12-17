@@ -40,6 +40,7 @@ ask_yn() {  # ask_yn "Întrebare" y|n
   local v hint; [ "$YES" = 1 ] && { [ "$2" = y ]; return; }
   [ "$2" = y ] && hint="D/n" || hint="d/N"
   printf "  ${P}›${N} ${B}%s${N} ${D}[%s]${N}: " "$1" "$hint"; IFS= read -r v < "$INPUT" || v=""
+  [ -t 0 ] && [ "$INPUT" = /dev/tty ] || echo "${v:-$2}"
   v=$(printf '%s' "${v:-$2}" | tr 'A-Z' 'a-z'); case "$v" in d|da|y|yes) return 0 ;; *) return 1 ;; esac
 }
 
@@ -118,7 +119,7 @@ if [ "$BACKUP" = 1 ]; then
     [ "$DRY" = 1 ] || { ask_yn "Continui FĂRĂ backup?" n || die "Anulat. Nu s-a șters nimic."; }
     BK=""
   elif [ "$DRY" = 1 ]; then
-    printf "  ${D}[simulare]${N} backup ~%s MB în %s\n" "$((NEED/1024))" "$BK"
+    printf "  ${D}[simulare]${N} backup ~%s în %s\n" "$([ "$NEED" -ge 1024 ] && echo "$((NEED/1024)) MB" || echo "${NEED} KB")" "$BK"
   else
     if tar czf "$BK" -C / "${PATHS[@]}" 2>>"$LOG"; then
       chmod 600 "$BK"; good "Backup: $BK ($(du -h "$BK" | awk '{print $1}'))"
