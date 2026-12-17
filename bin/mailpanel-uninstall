@@ -37,7 +37,11 @@ section() { printf "\n  ${P}${B}%s${N}\n  ${D}───────────�
 
 if [ "$YES" = 0 ] && [ -r /dev/tty ] && { : < /dev/tty; } 2>/dev/null; then INPUT=/dev/tty; else INPUT=/dev/stdin; fi
 ask_yn() {  # ask_yn "Întrebare" y|n
-  local v hint; [ "$YES" = 1 ] && { [ "$2" = y ]; return; }
+  local v hint
+  if [ "$YES" = 1 ] || [ "$DRY" = 1 ]; then   # simulation never waits for input: defaults are used
+    [ "$DRY" = 1 ] && printf "  ${P}›${N} %s ${D}[%s]${N}\n" "$1" "$([ "$2" = y ] && echo da || echo nu)"
+    [ "$2" = y ]; return
+  fi
   [ "$2" = y ] && hint="D/n" || hint="d/N"
   printf "  ${P}›${N} ${B}%s${N} ${D}[%s]${N}: " "$1" "$hint"; IFS= read -r v < "$INPUT" || v=""
   [ -t 0 ] && [ "$INPUT" = /dev/tty ] || echo "${v:-$2}"
