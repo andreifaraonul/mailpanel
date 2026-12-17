@@ -77,6 +77,23 @@ Serverele instalate înainte de versiunea 2.3 primesc aceste comenzi după o sin
 curl -fsSL https://raw.githubusercontent.com/andreifaraonul/mailpanel/main/setup.sh | sudo bash -s -- --update
 ```
 
+### Dezinstalare
+
+Șterge complet MailPanel de pe server: mailurile, adresele, domeniile, Postfix, Dovecot, OpenDKIM, webmail-ul, panoul, certificatul, regulile de firewall și utilizatorii de sistem. Înainte face o copie de siguranță în `/root` și cere confirmare (scrii `STERGE`).
+
+```bash
+mailctl uninstall --dry-run     # arată ce s-ar șterge, fără să șteargă nimic
+mailctl uninstall               # dezinstalare (întreabă și cere confirmare)
+```
+
+Sau direct de pe GitHub (merge și dacă instalarea e stricată):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/andreifaraonul/mailpanel/main/setup.sh | sudo bash -s -- --uninstall
+```
+
+Opțiuni: `--dry-run` (simulare), `--no-backup` (fără copie de siguranță), `--keep-web` (păstrează nginx, fail2ban și certbot), `--yes` (fără întrebări). Dacă nginx mai servește și alte site-uri, rămâne instalat automat.
+
 ## După instalare
 
 | | Adresă |

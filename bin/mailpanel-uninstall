@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# MailPanel - dezinstalare completă (șterge serverul de mail, webmail-ul, panoul și toate datele).
+#
+#   mailpanel-uninstall               te întreabă și cere confirmare
+#   mailpanel-uninstall --dry-run     arată ce s-ar șterge, fără să șteargă nimic
+#   mailpanel-uninstall --yes         fără întrebări (face backup, apoi șterge tot)
+#   Opțiuni:  --no-backup             nu face copie de siguranță înainte
+#             --keep-web              păstrează nginx, fail2ban și certbot
+#
+# Echivalent:  mailctl uninstall   sau
+#   curl -fsSL https://raw.githubusercontent.com/andreifaraonul/mailpanel/main/setup.sh | sudo bash -s -- --uninstall
+set -uo pipefail
+export LC_ALL=C.UTF-8 LANG=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+
+YES=0; DRY=0; BACKUP=ask; KEEPWEB=ask
+for a in "$@"; do
+  case "$a" in
+    -y|--yes) YES=1 ;;
+    -n|--dry-run|--simulare) DRY=1 ;;
+    --no-backup) BACKUP=0 ;;
+    --backup) BACKUP=1 ;;
+    --keep-web) KEEPWEB=1 ;;
+    --uninstall) ;;
+    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "Opțiune necunoscută: $a (vezi --help)"; exit 1 ;;
+  esac
+done
+
+if [ -t 1 ]; then
+  B=$'\e[1m'; D=$'\e[2m'; R=$'\e[38;5;203m'; G=$'\e[38;5;114m'; Y=$'\e[38;5;221m'; C=$'\e[38;5;117m'; P=$'\e[38;5;141m'; N=$'\e[0m'
+else B=""; D=""; R=""; G=""; Y=""; C=""; P=""; N=""; fi
+info() { printf "  ${C}i${N}  %s\n" "$*"; }
+good() { printf "  ${G}✔${N}  %s\n" "$*"; }
+warn() { printf "  ${Y}!${N}  ${Y}%s${N}\n" "$*"; }
+die()  { printf "\n  ${R}✘  %s${N}\n\n" "$*"; exit 1; }
+section() { printf "\n  ${P}${B}%s${N}\n  ${D}──────────────────────────────────────────────────────────────────${N}\n" "$1"; }
+
+if [ "$YES" = 0 ] && [ -r /dev/tty ] && { : < /dev/tty; } 2>/dev/null; then INPUT=/dev/tty; else INPUT=/dev/stdin; fi
+ask_yn() {  # ask_yn "Întrebare" y|n
+  local v hint; [ "$YES" = 1 ] && { [ "$2" = y ]; return; }
+  [ "$2" = y ] && hint="D/n" || hint="d/N"
+  printf "  ${P}›${N} ${B}%s${N} ${D}[%s]${N}: " "$1" "$hint"; IFS= read -r v < "$INPUT" || v=""
+  v=$(printf '%s' "${v:-$2}" | tr 'A-Z' 'a-z'); case "$v" in d|da|y|yes) return 0 ;; *) return 1 ;; esac
+}
+
+LOG=/root/mailpanel-uninstall.log
+# run <description> <command...>: executes (or only shows, in simulation mode)
+step() {
+  local msg=$1; shift
+  if [ "$DRY" = 1 ]; then printf "  ${D}[simulare]${N} %s\n" "$msg"; return 0; fi
+  if "$@" >>"$LOG" 2>&1; then good "$msg"; else warn "$msg (cu avertismente, vezi $LOG)"; fi
+}
+installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; }
+
+main() {
+[ "$(id -u)" = 0 ] || die "Rulează ca root: sudo mailpanel-uninstall"
+
+printf "\n  ${R}${B}MailPanel - dezinstalare completă${N}%s\n" "$([ "$DRY" = 1 ] && echo "  ${D}(SIMULARE: nu se șterge nimic)${N}")"
+
+if [ ! -d /opt/mailpanel ] && [ ! -f /etc/mailpanel/config.json ] && [ ! -d /var/vmail ] \
+   && [ ! -f /etc/systemd/system/mailpanel-webmail.service ]; then
+  die "MailPanel nu pare instalat pe acest server. Nu am ce șterge."
+fi
+
+# ---------- what is installed ----------
+section "Ce se află pe server"
+DB=/var/lib/mailpanel/mail.db
+HOSTN=$(python3 -c "import json;print(json.load(open('/etc/mailpanel/config.json')).get('hostname',''))" 2>/dev/null || true)
+if [ -f "$DB" ] && command -v sqlite3 >/dev/null; then
+  ND=$(sqlite3 "$DB" 'SELECT COUNT(*) FROM domains' 2>/dev/null || echo '?')
+  NM=$(sqlite3 "$DB" 'SELECT COUNT(*) FROM mailboxes' 2>/dev/null || echo '?')
+  DOMS=$(sqlite3 "$DB" 'SELECT name FROM domains ORDER BY name' 2>/dev/null | head -8 | tr '\n' ' ')
+else ND='?'; NM='?'; DOMS=''; fi
+VSIZE=$(du -sh /var/vmail 2>/dev/null | awk '{print $1}')
+printf "  %-24s %s\n" "Server de mail:" "${HOSTN:-?}" "Domenii:" "$ND  ${DOMS}" "Adrese de email:" "$NM" "Mailuri stocate:" "${VSIZE:-0}"
+
+OTHER_SITES=$(ls /etc/nginx/sites-enabled 2>/dev/null | grep -vx 'mailpanel' || true)
+if [ "$KEEPWEB" = ask ]; then
+  if [ -n "$OTHER_SITES" ]; then
+    KEEPWEB=1; info "nginx are și alte site-uri ($(echo $OTHER_SITES)), așa că nginx, fail2ban și certbot rămân instalate."
+  elif ask_yn "Șterg și nginx, fail2ban și certbot (instalate pentru MailPanel)?" y; then KEEPWEB=0; else KEEPWEB=1; fi
+fi
+if [ "$BACKUP" = ask ]; then
+  if ask_yn "Fac înainte o copie de siguranță (mailuri, bază de date, chei DKIM, setări) în /root?" y; then BACKUP=1; else BACKUP=0; fi
+fi
+
+section "Se vor șterge DEFINITIV"
+printf "  ${R}•${N} toate mailurile (/var/vmail) și toate adresele, domeniile, conturile de admin\n"
+printf "  ${R}•${N} webmail-ul, panoul admin, aplicația (/opt/mailpanel) și setările (/etc/mailpanel)\n"
+printf "  ${R}•${N} Postfix, Dovecot, OpenDKIM, verificarea SPF și configurațiile lor; cheile DKIM\n"
+printf "  ${R}•${N} certificatul SSL MailPanel, regulile fail2ban și firewall pentru porturile de mail\n"
+printf "  ${R}•${N} utilizatorii de sistem vmail și mailpanel, actualizările automate\n"
+[ "$KEEPWEB" = 0 ] && printf "  ${R}•${N} nginx, fail2ban, certbot\n"
+printf "  ${G}•${N} rămân: SSH, numele serverului, celelalte programe%s\n" "$([ "$KEEPWEB" = 1 ] && echo ', nginx, fail2ban, certbot')"
+[ "$BACKUP" = 1 ] && printf "  ${G}•${N} copie de siguranță în /root înainte de ștergere\n" \
+                  || printf "  ${Y}•${N} FĂRĂ copie de siguranță: datele nu mai pot fi recuperate\n"
+
+if [ "$DRY" = 0 ] && [ "$YES" = 0 ]; then
+  echo
+  printf "  ${B}Pentru confirmare scrie ${R}STERGE${N}${B} (cu majuscule):${N} "
+  IFS= read -r CONF < "$INPUT" || CONF=""
+  [ "$CONF" = "STERGE" ] || die "Anulat. Nu s-a șters nimic."
+fi
+[ "$DRY" = 1 ] || : > "$LOG"
+
+# ---------- 1. backup ----------
+BK=""
+if [ "$BACKUP" = 1 ]; then
+  section "1. Copie de siguranță"
+  PATHS=(); for p in var/vmail var/lib/mailpanel etc/mailpanel etc/opendkim/keys; do [ -e "/$p" ] && PATHS+=("$p"); done
+  NEED=0; [ ${#PATHS[@]} -gt 0 ] && NEED=$(du -sk "${PATHS[@]/#//}" 2>/dev/null | awk '{s+=$1} END{print s+0}')
+  FREE=$(df -Pk /root | awk 'NR==2{print $4}')
+  BK=/root/mailpanel-backup-$(date +%Y%m%d-%H%M%S).tar.gz
+  if [ ${#PATHS[@]} = 0 ]; then
+    info "Nu există date de salvat."; BK=""
+  elif [ "$NEED" -gt "$FREE" ]; then
+    warn "Spațiu insuficient pentru backup (necesar ~$((NEED/1024)) MB, liber $((FREE/1024)) MB)."
+    [ "$DRY" = 1 ] || { ask_yn "Continui FĂRĂ backup?" n || die "Anulat. Nu s-a șters nimic."; }
+    BK=""
+  elif [ "$DRY" = 1 ]; then
+    printf "  ${D}[simulare]${N} backup ~%s MB în %s\n" "$((NEED/1024))" "$BK"
+  else
+    if tar czf "$BK" -C / "${PATHS[@]}" 2>>"$LOG"; then
+      chmod 600 "$BK"; good "Backup: $BK ($(du -h "$BK" | awk '{print $1}'))"
+    else
+      rm -f "$BK"; BK=""
+      ask_yn "Backup-ul a eșuat. Continui fără backup?" n || die "Anulat. Nu s-a șters nimic."
+    fi
+  fi
+fi
+
+# ---------- 2. services ----------
+section "2. Oprire servicii"
+step "Oprit actualizările automate" systemctl disable --now mailpanel-update.timer mailpanel-update.service
+step "Oprită eventuala actualizare în curs" systemctl stop mailpanel-update-now.service
+step "Oprite webmail-ul și panoul admin" systemctl disable --now mailpanel-webmail mailpanel-admin
+step "Oprite Postfix, Dovecot, OpenDKIM" systemctl stop postfix dovecot opendkim
+step "Șterse serviciile MailPanel din systemd" rm -f /etc/systemd/system/mailpanel-webmail.service \
+  /etc/systemd/system/mailpanel-admin.service /etc/systemd/system/mailpanel-update.service \
+  /etc/systemd/system/mailpanel-update.timer /etc/systemd/system/mailpanel.service
+step "systemd reîncărcat" systemctl daemon-reload
+
+# ---------- 3. web, certificate, fail2ban ----------
+section "3. Web, certificat, protecție"
+if [ -d /etc/letsencrypt/live/mailpanel ] && command -v certbot >/dev/null; then
+  step "Certificatul Let's Encrypt MailPanel șters" certbot delete --cert-name mailpanel --non-interactive
+fi
+step "Șters hook-ul de reînnoire SSL" rm -f /etc/letsencrypt/renewal-hooks/deploy/mailpanel.sh
+step "Șters site-ul nginx MailPanel" rm -f /etc/nginx/sites-enabled/mailpanel /etc/nginx/sites-available/mailpanel
+step "Șterse regulile fail2ban MailPanel" rm -f /etc/fail2ban/jail.d/mailpanel.local /etc/fail2ban/filter.d/mailpanel.conf
+if [ "$KEEPWEB" = 1 ]; then
+  if [ -z "$OTHER_SITES" ] && [ -f /etc/nginx/sites-available/default ]; then
+    step "Pus la loc site-ul nginx implicit" ln -sf /etc/nginx/sites-available/default /etc/nginx/sites-enabled/default
+  fi
+  step "nginx reîncărcat" bash -c 'nginx -t && systemctl reload nginx'
+  step "fail2ban repornit" systemctl restart fail2ban
+fi
+if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q 'Status: active'; then
+  PORTS="25 465 587 993 143 995 110 4190 8443"; [ "$KEEPWEB" = 0 ] && PORTS="$PORTS 80 443"
+  step "Firewall: închise porturile $PORTS (SSH rămâne deschis)" \
+    bash -c 'for p in '"$PORTS"'; do ufw delete allow "$p/tcp" >/dev/null 2>&1; done; true'
+fi
+
+# ---------- 4. packages ----------
+section "4. Pachete"
+PKGS=()
+for p in postfix postfix-sqlite postfix-policyd-spf-python dovecot-core dovecot-imapd dovecot-pop3d dovecot-lmtpd \
+         dovecot-sqlite dovecot-sieve dovecot-managesieved opendkim opendkim-tools; do installed "$p" && PKGS+=("$p"); done
+if [ "$KEEPWEB" = 0 ]; then
+  for p in nginx nginx-common nginx-core fail2ban certbot python3-certbot; do installed "$p" && PKGS+=("$p"); done
+fi
+if [ ${#PKGS[@]} -gt 0 ]; then
+  step "Dezinstalate: ${PKGS[*]}" apt-get purge -y -qq "${PKGS[@]}"
+  step "Curățate dependențele rămase" apt-get autoremove -y -qq --purge
+else
+  info "Nu mai sunt pachete de dezinstalat."
+fi
+
+# ---------- 5. files ----------
+section "5. Fișiere și date"
+step "Șterse toate mailurile (/var/vmail)" rm -rf /var/vmail
+step "Ștearsă baza de date (/var/lib/mailpanel)" rm -rf /var/lib/mailpanel
+step "Ștearsă aplicația (/opt/mailpanel)" rm -rf /opt/mailpanel
+step "Șterse setările (/etc/mailpanel)" rm -rf /etc/mailpanel
+step "Șterse cheile și setările DKIM" rm -rf /etc/opendkim /etc/opendkim.conf
+step "Șterse configurațiile Postfix și Dovecot rămase" rm -rf /etc/postfix /etc/dovecot /etc/postfix-policyd-spf-python /var/spool/postfix
+step "Șterse comenzile mailctl / mailpanel-update / mailpanel-uninstall" \
+  rm -f /usr/local/sbin/mailctl /usr/local/sbin/mailpanel-update /usr/local/sbin/mailpanel-uninstall
+step "Ștearsă regula sudo" rm -f /etc/sudoers.d/mailpanel
+step "Șterse jurnalele și fișierele cu date de acces" rm -rf /var/www/letsencrypt /var/log/mailpanel-install.log \
+  /var/log/mailpanel-update.log /root/mailpanel-info.txt /root/mailpanel-admin-password.txt /run/mailpanel-update.lock
+
+# ---------- 6. users ----------
+section "6. Utilizatori de sistem"
+id mailpanel >/dev/null 2>&1 && step "Șters utilizatorul mailpanel" userdel mailpanel
+id vmail >/dev/null 2>&1 && step "Șters utilizatorul vmail" userdel vmail
+getent group mailpanel >/dev/null && step "Șters grupul mailpanel" groupdel mailpanel
+getent group vmail >/dev/null && step "Șters grupul vmail" groupdel vmail
+
+echo
+if [ "$DRY" = 1 ]; then
+  printf "  ${B}Simulare terminată.${N} Nu s-a șters nimic. Pentru ștergerea reală rulează fără --dry-run.\n\n"
+  return 0
+fi
+printf "  ${G}${B}MailPanel a fost dezinstalat complet.${N}\n\n"
+[ -n "$BK" ] && printf "  ${B}Copia de siguranță:${N} %s\n  ${D}(conține mailurile, baza de date, setările și cheile DKIM; păstreaz-o sau șterge-o când nu-ți mai trebuie)${N}\n" "$BK"
+printf "  ${B}Jurnal:${N} %s\n" "$LOG"
+printf "  ${D}Nu uita să ștergi și înregistrările DNS (MX, SPF, DKIM, DMARC, A) de la furnizorul domeniilor.${N}\n"
+printf "  ${D}Numele serverului (hostname) a rămas neschimbat.${N}\n\n"
+}
+
+main "$@"
+exit $?

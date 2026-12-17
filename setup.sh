@@ -12,16 +12,19 @@
 # (safe for "curl | bash").
 set -uo pipefail
 export LC_ALL=C.UTF-8 LANG=C.UTF-8 DEBIAN_FRONTEND=noninteractive
-VERSION="2.3"
+VERSION="2.4"
 MP_REPO=${MP_REPO:-andreifaraonul/mailpanel}
 MP_BRANCH=${MP_BRANCH:-main}
 
-YES=0; UPDATE=0
+YES=0; UPDATE=0; UNINSTALL=0; UNARGS=()
 for a in "$@"; do
   case "$a" in
-    -y|--yes) YES=1 ;;
+    -y|--yes) YES=1; UNARGS+=(--yes) ;;
     -u|--update) UPDATE=1; YES=1 ;;
-    -h|--help) echo "Utilizare: sudo bash setup.sh [--yes | --update]   (vezi README pe github.com/$MP_REPO)"; exit 0 ;;
+    --uninstall|--remove) UNINSTALL=1 ;;
+    --dry-run|--no-backup|--keep-web) UNARGS+=("$a") ;;
+    -h|--help) echo "Utilizare: sudo bash setup.sh [--yes | --update | --uninstall [--dry-run] [--no-backup] [--keep-web]]"
+               echo "Vezi README pe github.com/$MP_REPO"; exit 0 ;;
   esac
 done
 
@@ -200,6 +203,12 @@ else
 fi
 
 # =====================================================================
+if [ "$UNINSTALL" = 1 ]; then
+  [ "$(id -u)" = 0 ] || die "Rulează ca root (pune sudo în fața lui bash)."
+  [ -f "$SRC/bin/mailpanel-uninstall" ] || die "Scriptul de dezinstalare lipsește din această versiune."
+  bash "$SRC/bin/mailpanel-uninstall" "${UNARGS[@]}"
+  return $?
+fi
 banner
 [ "$(id -u)" = 0 ] || die "Rulează installerul ca root:  sudo bash $0"
 if [ "$UPDATE" = 1 ]; then update_only; return 0; fi

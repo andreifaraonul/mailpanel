@@ -15,6 +15,7 @@
   mailctl update-check                    verifică dacă există o versiune nouă
   mailctl auto-update on|off|status       actualizări automate zilnice
   mailctl version                         versiunea instalată
+  mailctl uninstall [--dry-run]           dezinstalează COMPLET MailPanel (cu backup și confirmare)
 """
 import getpass
 import os
@@ -141,6 +142,9 @@ def main(argv):
                                   '--value'], capture_output=True, text=True).stdout.strip()
             if nxt:
                 print('Următoarea verificare:', nxt)
+    elif cmd == 'uninstall':
+        script = '/opt/mailpanel/bin/mailpanel-uninstall'
+        os.execv('/bin/bash', ['/bin/bash', script] + args)
     elif cmd == 'version':
         import json
         try:

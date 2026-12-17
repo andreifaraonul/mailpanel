@@ -57,7 +57,8 @@ echo ">>> Copiere aplicație"
 rm -rf /opt/mailpanel/app
 cp -r "$SRC/app" /opt/mailpanel/app
 find /opt/mailpanel/app -name __pycache__ -prune -exec rm -rf {} +
-install -m 755 "$SRC/bin/mp-helper" "$SRC/bin/mailctl" "$SRC/bin/mailpanel-update" /opt/mailpanel/bin/
+install -m 755 "$SRC/bin/mp-helper" "$SRC/bin/mailctl" "$SRC/bin/mailpanel-update" "$SRC/bin/mailpanel-uninstall" /opt/mailpanel/bin/
+ln -sf /opt/mailpanel/bin/mailpanel-uninstall /usr/local/sbin/mailpanel-uninstall
 install -m 644 "$SRC/VERSION" /opt/mailpanel/VERSION
 ln -sf /opt/mailpanel/bin/mailpanel-update /usr/local/sbin/mailpanel-update
 ln -sf /opt/mailpanel/bin/mailctl /usr/local/sbin/mailctl
