@@ -1,0 +1,56 @@
+{% extends 'admin_base.html' %}
+{% from '_ui.html' import empty with context %}
+{% block title %}Domenii · {{ panel_name() }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Domenii</h1><div class="sub">Conectează domenii și gestionează adresele de email de pe ele.</div></div>
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="ic">{{ icon('globe', 'lg') }}</div><div><b>{{ stats.domains }}</b><span>domenii</span></div></div>
+  <a class="stat" href="{{ url_for('admin.mailboxes') }}"><div class="ic green">{{ icon('at', 'lg') }}</div><div><b>{{ stats.mailboxes }}</b><span>adrese email</span>
+    <div class="mini">{% for k, v in stats.counts.items() if v and k != 'active' %}<span class="pill {{ STATUS[k][1] }}">{{ v }} {{ STATUS[k][0]|lower }}</span>{% endfor %}</div></div></a>
+  <div class="stat"><div class="ic amber">{{ icon('forward', 'lg') }}</div><div><b>{{ stats.aliases }}</b><span>redirecționări</span></div></div>
+  {% set down = services.values()|reject('equalto', 'active')|list|length %}
+  <a class="stat" href="{{ url_for('admin.settings') }}"><div class="ic {{ 'green' if not down else 'rose' }}">{{ icon('activity', 'lg') }}</div><div><b>{{ services|length - down }}/{{ services|length }}</b><span>{{ 'servicii active' if not down else 'servicii au probleme' }}</span></div></a>
+</div>
+
+<section class="card accent">
+  <div class="card-head"><h2><span class="ic">{{ icon('plus') }}</span> Conectează un domeniu nou</h2></div>
+  <form method="post" action="{{ url_for('admin.domain_add') }}" class="row-form">
+    {{ csrf_field() }}
+    <input name="name" placeholder="firma-mea.ro" required class="grow">
+    <input name="description" placeholder="Descriere / client (opțional)" class="grow">
+    <button class="btn primary">{{ icon('plus') }} Adaugă domeniul</button>
+  </form>
+  <p class="muted small" style="margin:12px 0 0">După adăugare îți arăt exact ce înregistrări DNS să pui și verific automat dacă domeniul e conectat.</p>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('globe') }}</span> Domeniile mele <span class="count">{{ domains|length }}</span></h2>
+    {% if domains %}<input class="filter" data-filter="#domtable" placeholder="Caută domeniu…">{% endif %}</div>
+  {% if domains %}
+  <div class="table-wrap">
+  <table class="table" id="domtable">
+    <thead><tr><th>Domeniu</th><th>Conectare DNS</th><th>Adrese</th><th>Redirecționări</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for d in domains %}
+      <tr>
+        <td><div class="cell-main"><div class="ic">{{ icon('globe') }}</div><div><a href="{{ url_for('admin.domain', did=d.id) }}"><b>{{ d.name }}</b></a>{% if d.description %}<span class="muted small">{{ d.description }}</span>{% endif %}</div></div></td>
+        <td>{% if not d.dns %}<span class="pill">neverificat</span>
+            {% elif d.dns.connected %}<span class="pill ok">conectat</span>
+            {% else %}<span class="pill bad">DNS incomplet</span>{% endif %}</td>
+        <td>{{ d.mcount }}{% if d.mdisabled %} <span class="muted small">({{ d.mdisabled }} oprite)</span>{% endif %}</td>
+        <td>{{ d.acount }}</td>
+        <td>{% if d.active %}<span class="pill ok">activ</span>{% else %}<span class="pill warn">suspendat</span>{% endif %}</td>
+        <td class="right"><a class="btn sm" href="{{ url_for('admin.domain', did=d.id) }}">Gestionează {{ icon('chevron-right', 'sm') }}</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+    {{ empty('globe', 'Niciun domeniu încă. Conectează primul domeniu mai sus.') }}
+  {% endif %}
+</section>
+{% endblock %}

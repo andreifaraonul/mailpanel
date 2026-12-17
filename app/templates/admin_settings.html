@@ -1,0 +1,48 @@
+{% extends 'admin_base.html' %}
+{% block title %}Server · {{ panel_name() }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Server &amp; SSL</h1><div class="sub">Setările generale ale serverului de mail.</div></div>
+</div>
+<div class="stats">
+  {% for s, st in services.items() %}
+  <div class="stat"><div class="ic {{ 'green' if st == 'active' else 'rose' }}">{{ icon('activity') }}</div><div><b style="font-size:15px">{{ s }}</b><span>{{ 'rulează' if st == 'active' else st }}</span></div></div>
+  {% endfor %}
+</div>
+<div class="grid2">
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('tag') }}</span> Numele panoului</h2></div>
+  <p class="muted small" style="margin-top:0">Apare în meniu, în titlu și pe pagina de login.</p>
+  <form method="post" class="row-form">{{ csrf_field() }}<input type="hidden" name="op" value="name">
+    <input name="panel_name" value="{{ pname }}" maxlength="40" class="grow" required><button class="btn primary">{{ icon('check') }} Salvează</button></form>
+</section>
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('link') }}</span> Adrese de acces</h2></div>
+  <dl class="kv">
+    <dt>Panou admin</dt><dd>{% if c.admin_host %}<a href="https://{{ c.admin_host }}/">https://{{ c.admin_host }}/</a>{% else %}<span class="muted">—</span>{% endif %}<div class="muted small">sau https://{{ c.public_ip }}:8443/</div></dd>
+    <dt>Webmail</dt><dd><a href="{{ webmail_url() }}" target="_blank" rel="noopener">{{ webmail_url() }}</a></dd>
+  </dl>
+</section>
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('server') }}</span> Hostname server mail</h2></div>
+  <p class="muted small" style="margin-top:0">Ex: <code>mail.domeniultau.ro</code>. Trebuie să aibă înregistrare A către IP-ul public.</p>
+  <form method="post" class="row-form">{{ csrf_field() }}<input type="hidden" name="op" value="hostname">
+    <input name="hostname" value="{{ c.hostname }}" class="grow" required><button class="btn primary">{{ icon('check') }} Salvează</button></form>
+</section>
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('globe') }}</span> IP public</h2></div>
+  <p class="muted small" style="margin-top:0">Folosit în SPF și la verificarea DNS a domeniilor.</p>
+  <form method="post" class="row-form">{{ csrf_field() }}<input type="hidden" name="op" value="ip">
+    <input name="public_ip" value="{{ c.public_ip }}" class="grow" required><button class="btn primary">{{ icon('check') }} Salvează</button></form>
+</section>
+</div>
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('certificate') }}</span> Certificat SSL</h2></div>
+  <pre class="certinfo">{{ cert }}</pre>
+  <p class="muted small">Certificat Let's Encrypt gratuit pentru <code>{{ c.hostname }}</code>{% if c.webmail_host %}, <code>{{ c.webmail_host }}</code>{% endif %}{% if c.admin_host %}, <code>{{ c.admin_host }}</code>{% endif %}. Poți adăuga și alte nume (ex. <code>webmail.firma2.ro</code>). Toate trebuie să pointeze spre IP-ul serverului, iar portul 80 trebuie să fie deschis. Se reînnoiește automat.</p>
+  <form method="post" class="row-form">{{ csrf_field() }}<input type="hidden" name="op" value="ssl">
+    <input name="extra" class="grow" placeholder="nume suplimentare, separate prin virgulă (opțional)">
+    <button class="btn primary">{{ icon('shield-check') }} Obține certificat Let's Encrypt</button></form>
+</section>
+<div class="callout">{{ icon('info') }}<div>Porturi necesare (deschise în firewall / redirecționate din router): <b>25, 465, 587, 993, 143</b> (mail), <b>80, 443</b> (web, SSL) și <b>8443</b> (panou admin, opțional).</div></div>
+{% endblock %}

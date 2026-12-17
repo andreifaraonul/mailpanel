@@ -1,0 +1,755 @@
+"""MailPanel - webmail (IMAP + SMTP client)."""
+import base64
+import html
+import imaplib
+import math
+import mimetypes
+import re
+import smtplib
+import ssl
+import time
+from datetime import datetime
+from email import policy
+from email.message import EmailMessage
+from email.parser import BytesParser
+from email.utils import formataddr, getaddresses, formatdate, make_msgid, parsedate_to_datetime
+from functools import wraps
+from urllib.parse import quote
+
+from cryptography.fernet import Fernet, InvalidToken
+from flask import (Blueprint, render_template, request, session, redirect, url_for, flash, g,
+                   abort, Response)
+
+from common import (CONFIG, get_db, hash_password, verify_password, rate_limited, record_fail,
+                    password_problem, new_csrf)
+
+bp = Blueprint('webmail', __name__)
+FERNET = Fernet(CONFIG['fernet_key'].encode())
+PER_PAGE = 50
+PARSER = BytesParser(policy=policy.default)
+
+SPECIAL_FLAGS = {'\\Sent': 'sent', '\\Trash': 'trash', '\\Drafts': 'drafts', '\\Junk': 'junk'}
+SPECIAL_NAMES = {'sent': 'sent', 'sent items': 'sent', 'sent messages': 'sent', 'trash': 'trash',
+                 'deleted items': 'trash', 'drafts': 'drafts', 'junk': 'junk', 'spam': 'junk'}
+LABELS = {'inbox': 'Primite', 'sent': 'Trimise', 'drafts': 'Ciorne', 'trash': 'Coș de gunoi', 'junk': 'Spam'}
+ORDER = {'inbox': 0, 'drafts': 1, 'sent': 2, 'junk': 3, 'trash': 4}
+
+def _tls():
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE  # we only ever talk to 127.0.0.1
+    return ctx
+
+# ---------- IMAP modified UTF-7 (RFC 3501) ----------
+def utf7_decode(s):
+    out, i = [], 0
+    while i < len(s):
+        if s[i] == '&':
+            j = s.find('-', i)
+            if j < 0:
+                out.append(s[i:])
+                break
+            if j == i + 1:
+                out.append('&')
+            else:
+                b = s[i + 1:j].replace(',', '/')
+                b += '=' * (-len(b) % 4)
+                try:
+                    out.append(base64.b64decode(b).decode('utf-16-be'))
+                except Exception:
+                    out.append(s[i:j + 1])
+            i = j + 1
+        else:
+            out.append(s[i])
+            i += 1
+    return ''.join(out)
+
+def utf7_encode(s):
+    out, buf = [], []
+
+    def flush():
+        if buf:
+            b = base64.b64encode(''.join(buf).encode('utf-16-be')).decode().rstrip('=').replace('/', ',')
+            out.append('&' + b + '-')
+            buf.clear()
+    for ch in s:
+        if 0x20 <= ord(ch) <= 0x7e:
+            flush()
+            out.append('&-' if ch == '&' else ch)
+        else:
+            buf.append(ch)
+    flush()
+    return ''.join(out)
+
+def q(name):
+    return '"' + name.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+LIST_RE = re.compile(rb'^\((?P<flags>[^)]*)\) (?P<delim>"(?:[^"\\]|\\.)*"|NIL) (?P<name>.+)$')
+
+def hget(msg, name):
+    try:
+        v = msg.get(name)
+        return str(v).strip() if v is not None else ''
+    except Exception:
+        try:
+            raw = msg.get_all(name, failobj=[''])
+            return str(raw[0])
+        except Exception:
+            return ''
+
+def addrs(*fields):
+    """getaddresses() on each non-empty field separately (patched stdlib rejects empty parts)."""
+    out = []
+    for f in fields:
+        f = (f or '').replace(';', ',').strip().strip(',').strip()
+        if not f:
+            continue
+        for part in getaddresses([f]):
+            if part[1]:
+                out.append(part)
+    return out
+
+def short_addr(value):
+    addrs_ = addrs(value)
+    names = [(n or a) for n, a in addrs_ if (n or a)]
+    return ', '.join(names) or value
+
+def fmt_date(dt, full=False):
+    if not dt:
+        return ''
+    try:
+        local = dt.astimezone()
+    except Exception:
+        local = dt
+    if full:
+        return local.strftime('%d.%m.%Y %H:%M')
+    now = datetime.now().astimezone()
+    if local.date() == now.date():
+        return local.strftime('%H:%M')
+    if local.year == now.year:
+        return local.strftime('%d.%m')
+    return local.strftime('%d.%m.%Y')
+
+def parse_date(value):
+    try:
+        return parsedate_to_datetime(value) if value else None
+    except Exception:
+        return None
+
+class Mailbox:
+    def __init__(self, user, password):
+        self.c = imaplib.IMAP4_SSL('127.0.0.1', 993, ssl_context=_tls(), timeout=60)
+        self.c.login(user, password)
+        self._folders = None
+
+    def close(self):
+        try:
+            self.c.logout()
+        except Exception:
+            pass
+
+    # ---- folders ----
+    def folders(self):
+        if self._folders is not None:
+            return self._folders
+        typ, data = self.c.list()
+        out = []
+        for item in data or []:
+            if item is None:
+                continue
+            literal = None
+            if isinstance(item, tuple):
+                item, literal = item
+            m = LIST_RE.match(item.rstrip())
+            if not m:
+                continue
+            name = literal if literal is not None else m.group('name')
+            if name.startswith(b'"') and name.endswith(b'"'):
+                name = re.sub(rb'\\(.)', rb'\1', name[1:-1])
+            flags = m.group('flags').decode(errors='replace').split()
+            if any(f.lower() in ('\\noselect', '\\nonexistent') for f in flags):
+                continue
+            raw = name.decode('ascii', 'replace')
+            special = None
+            if raw.upper() == 'INBOX':
+                special = 'inbox'
+            else:
+                for f in flags:
+                    if f in SPECIAL_FLAGS:
+                        special = SPECIAL_FLAGS[f]
+                if not special:
+                    special = SPECIAL_NAMES.get(raw.lower())
+            out.append({'raw': raw, 'name': utf7_decode(raw), 'special': special})
+        # only one folder per special role
+        seen = set()
+        for f in out:
+            if f['special'] and f['special'] in seen:
+                f['special'] = None
+            elif f['special']:
+                seen.add(f['special'])
+        for f in out:
+            f['label'] = LABELS.get(f['special'], f['name']) if f['special'] else f['name']
+        out.sort(key=lambda f: (ORDER.get(f['special'], 9), f['name'].lower()))
+        self._folders = out
+        return out
+
+    def special(self, kind):
+        for f in self.folders():
+            if f['special'] == kind:
+                return f['raw']
+        name = {'sent': 'Sent', 'trash': 'Trash', 'drafts': 'Drafts', 'junk': 'Junk'}[kind]
+        try:
+            self.c.create(q(name))
+            self.c.subscribe(q(name))
+        except Exception:
+            pass
+        self._folders = None
+        return name
+
+    def folder(self, raw):
+        for f in self.folders():
+            if f['raw'] == raw:
+                return f
+        return None
+
+    def status(self, raw):
+        try:
+            typ, data = self.c.status(q(raw), '(MESSAGES UNSEEN)')
+            txt = b' '.join(x if isinstance(x, bytes) else b' '.join(x) for x in data if x)
+            m1 = re.search(rb'MESSAGES (\d+)', txt)
+            m2 = re.search(rb'UNSEEN (\d+)', txt)
+            return int(m1.group(1)) if m1 else 0, int(m2.group(1)) if m2 else 0
+        except Exception:
+            return 0, 0
+
+    def quota(self):
+        try:
+            typ, data = self.c.getquotaroot('INBOX')
+            m = re.search(r'STORAGE (\d+) (\d+)', repr(data))
+            if m:
+                used, limit = int(m.group(1)) * 1024, int(m.group(2)) * 1024
+                return {'used': used, 'limit': limit, 'pct': min(100, round(used * 100 / limit)) if limit else 0}
+        except Exception:
+            pass
+        return None
+
+    # ---- messages ----
+    def select(self, raw, readonly=False):
+        typ, data = self.c.select(q(raw), readonly=readonly)
+        if typ != 'OK':
+            abort(404, 'Dosarul nu există.')
+
+    def search(self, raw, query=None):
+        self.select(raw, readonly=True)
+        if query:
+            self.c.literal = query.encode('utf-8')
+            typ, data = self.c.uid('SEARCH', 'CHARSET', 'UTF-8', 'TEXT')
+        else:
+            typ, data = self.c.uid('SEARCH', 'ALL')
+        uids = [int(x) for x in (data[0] or b'').split()] if typ == 'OK' else []
+        uids.sort(reverse=True)
+        return uids
+
+    def headers(self, uids):
+        if not uids:
+            return []
+        typ, data = self.c.uid('FETCH', ','.join(map(str, uids)),
+                               '(UID FLAGS RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER.FIELDS '
+                               '(FROM TO CC SUBJECT DATE CONTENT-TYPE)])')
+        res = {}
+        for item in data or []:
+            if not isinstance(item, tuple):
+                continue
+            meta, hdr = item
+            mu = re.search(rb'UID (\d+)', meta)
+            if not mu:
+                continue
+            uid = int(mu.group(1))
+            mf = re.search(rb'FLAGS \(([^)]*)\)', meta)
+            ms = re.search(rb'RFC822\.SIZE (\d+)', meta)
+            mi = re.search(rb'INTERNALDATE "([^"]+)"', meta)
+            flags = mf.group(1).decode().split() if mf else []
+            try:
+                h = PARSER.parsebytes(hdr, headersonly=True)
+            except Exception:
+                h = {}
+            dt = parse_date(hget(h, 'Date')) if h else None
+            if not dt and mi:
+                try:
+                    dt = datetime.strptime(mi.group(1).decode(), '%d-%b-%Y %H:%M:%S %z')
+                except ValueError:
+                    dt = None
+            ctype = hget(h, 'Content-Type').lower() if h else ''
+            res[uid] = {
+                'uid': uid,
+                'subject': (hget(h, 'Subject') if h else '') or '(fără subiect)',
+                'from': short_addr(hget(h, 'From')) if h else '',
+                'to': short_addr(hget(h, 'To')) if h else '',
+                'date': fmt_date(dt),
+                'date_full': fmt_date(dt, True),
+                'size': int(ms.group(1)) if ms else 0,
+                'seen': '\\Seen' in flags,
+                'flagged': '\\Flagged' in flags,
+                'answered': '\\Answered' in flags,
+                'attach': 'multipart/mixed' in ctype,
+            }
+        return [res[u] for u in uids if u in res]
+
+    def fetch(self, raw, uid):
+        self.select(raw)
+        typ, data = self.c.uid('FETCH', str(uid), '(FLAGS BODY.PEEK[])')
+        for item in data or []:
+            if isinstance(item, tuple):
+                mf = re.search(rb'FLAGS \(([^)]*)\)', item[0])
+                return item[1], (mf.group(1).decode().split() if mf else [])
+        abort(404, 'Mesajul nu există (poate a fost mutat sau șters).')
+
+    def set_flag(self, raw, uids, flag, on=True):
+        if not uids:
+            return
+        self.select(raw)
+        self.c.uid('STORE', ','.join(map(str, uids)), '+FLAGS' if on else '-FLAGS', '(%s)' % flag)
+
+    def move(self, raw, uids, target):
+        if not uids or raw == target:
+            return
+        self.select(raw)
+        s = ','.join(map(str, uids))
+        try:
+            typ, _ = self.c.uid('MOVE', s, q(target))
+            if typ == 'OK':
+                return
+        except imaplib.IMAP4.error:
+            pass
+        typ, _ = self.c.uid('COPY', s, q(target))
+        if typ == 'OK':
+            self.c.uid('STORE', s, '+FLAGS', '(\\Deleted)')
+            self.c.expunge()
+
+    def delete(self, raw, uids):
+        if not uids:
+            return
+        f = self.folder(raw)
+        if f and f['special'] in ('trash', 'junk'):
+            self.select(raw)
+            s = ','.join(map(str, uids))
+            self.c.uid('STORE', s, '+FLAGS', '(\\Deleted)')
+            self.c.expunge()
+        else:
+            self.move(raw, uids, self.special('trash'))
+
+    def append(self, raw, flags, data):
+        self.c.append(q(raw), flags, imaplib.Time2Internaldate(time.time()), data)
+
+# ---------- message parsing ----------
+def part_text(part):
+    try:
+        return part.get_content()
+    except Exception:
+        payload = part.get_payload(decode=True) or b''
+        return payload.decode(part.get_content_charset() or 'utf-8', 'replace')
+
+def extract(msg):
+    res = {'html': None, 'text': None, 'attachments': [], 'cids': {}}
+    for i, part in enumerate(msg.walk()):
+        if part.is_multipart():
+            continue
+        ctype = part.get_content_type()
+        disp = part.get_content_disposition()
+        fname = None
+        try:
+            fname = part.get_filename()
+        except Exception:
+            pass
+        cid = (part.get('Content-ID') or '').strip().strip('<>')
+        if ctype.startswith('image/') and cid and disp != 'attachment':
+            res['cids'][cid] = part
+            continue
+        if disp == 'attachment' or (fname and ctype not in ('text/plain', 'text/html')) or \
+                (ctype not in ('text/plain', 'text/html')):
+            payload = part.get_payload(decode=True) or b''
+            res['attachments'].append({'index': i, 'filename': fname or 'atasament-%d%s' % (
+                i, mimetypes.guess_extension(ctype) or '.bin'), 'type': ctype, 'size': len(payload)})
+            continue
+        if ctype == 'text/html' and res['html'] is None:
+            res['html'] = part_text(part)
+        elif ctype == 'text/plain' and res['text'] is None:
+            res['text'] = part_text(part)
+    return res
+
+def html_to_text(h):
+    h = re.sub(r'(?is)<(script|style|head)[^>]*>.*?</\1>', '', h or '')
+    h = re.sub(r'(?i)<br\s*/?>', '\n', h)
+    h = re.sub(r'(?i)</(p|div|tr|h\d|li|blockquote)>', '\n', h)
+    h = re.sub(r'<[^>]+>', '', h)
+    h = html.unescape(h)
+    return re.sub(r'\n{3,}', '\n\n', h).strip()
+
+def message_info(msg):
+    parts = extract(msg)
+    dt = parse_date(hget(msg, 'Date'))
+    return {
+        'subject': hget(msg, 'Subject') or '(fără subiect)',
+        'from': hget(msg, 'From'),
+        'to': hget(msg, 'To'),
+        'cc': hget(msg, 'Cc'),
+        'reply_to': hget(msg, 'Reply-To'),
+        'date_full': fmt_date(dt, True),
+        'attachments': parts['attachments'],
+        'remote_images': bool(parts['html'] and re.search(r'(?i)(src|background)\s*=\s*["\']?https?:', parts['html'])),
+        'parts': parts,
+    }
+
+# ---------- auth ----------
+def credentials():
+    if 'wm_user' not in session:
+        return None
+    try:
+        return session['wm_user'], FERNET.decrypt(session['wm_pw'].encode()).decode()
+    except (InvalidToken, KeyError, ValueError):
+        return None
+
+def login_required(view):
+    @wraps(view)
+    def wrapper(*a, **kw):
+        cred = credentials()
+        if not cred:
+            return redirect(url_for('webmail.login'))
+        try:
+            g.mb = Mailbox(*cred)
+        except Exception:
+            session.pop('wm_user', None)
+            session.pop('wm_pw', None)
+            flash('Sesiunea a expirat sau parola a fost schimbată. Autentifică-te din nou.', 'error')
+            return redirect(url_for('webmail.login'))
+        try:
+            return view(*a, **kw)
+        finally:
+            g.mb.close()
+    return wrapper
+
+def sidebar(current):
+    folders = []
+    for f in g.mb.folders():
+        total, unseen = g.mb.status(f['raw'])
+        folders.append(dict(f, unseen=unseen, total=total))
+    return {'folders': folders, 'quota': g.mb.quota(), 'cur': current, 'me': session.get('wm_user')}
+
+@bp.route('/')
+def index():
+    return redirect(url_for('webmail.mailbox') if credentials() else url_for('webmail.login'))
+
+@bp.route('/login', methods=['GET', 'POST'])
+def login():
+    if request.method == 'POST':
+        email = request.form.get('email', '').strip().lower()
+        pw = request.form.get('password', '')
+        if rate_limited('webmail'):
+            flash('Prea multe încercări eșuate. Încearcă din nou peste 15 minute.', 'error')
+            return render_template('wm_login.html', email=email), 429
+        try:
+            Mailbox(email, pw).close()
+        except Exception:
+            record_fail('webmail')
+            row = get_db().execute('SELECT m.password, m.status, d.active FROM mailboxes m JOIN domains d '
+                                   'ON d.id=m.domain_id WHERE m.email=?', (email,)).fetchone()
+            if row and verify_password(pw, row['password']) and (row['status'] != 'active' or not row['active']):
+                flash('Contul tău este suspendat. Contactează administratorul.', 'error')
+            else:
+                flash('Adresă de email sau parolă greșită.', 'error')
+            return render_template('wm_login.html', email=email)
+        session['wm_user'] = email
+        session['wm_pw'] = FERNET.encrypt(pw.encode()).decode()
+        session.permanent = True
+        new_csrf()
+        return redirect(url_for('webmail.mailbox'))
+    if credentials():
+        return redirect(url_for('webmail.mailbox'))
+    return render_template('wm_login.html', email='')
+
+@bp.route('/logout', methods=['POST'])
+def logout():
+    session.pop('wm_user', None)
+    session.pop('wm_pw', None)
+    return redirect(url_for('webmail.login'))
+
+# ---------- views ----------
+@bp.route('/mail')
+@login_required
+def mailbox():
+    f = request.args.get('f', 'INBOX')
+    qs = request.args.get('q', '').strip()[:200]
+    page = max(1, request.args.get('p', 1, type=int))
+    uids = g.mb.search(f, qs or None)
+    pages = max(1, math.ceil(len(uids) / PER_PAGE))
+    page = min(page, pages)
+    msgs = g.mb.headers(uids[(page - 1) * PER_PAGE:page * PER_PAGE])
+    sb = sidebar(f)
+    fo = g.mb.folder(f) or {'label': utf7_decode(f), 'special': None}
+    return render_template('wm_list.html', msgs=msgs, total=len(uids), page=page, pages=pages, q=qs,
+                           folder=f, flabel=fo['label'], fspecial=fo['special'], **sb)
+
+@bp.route('/read')
+@login_required
+def read():
+    f = request.args.get('f', 'INBOX')
+    uid = request.args.get('uid', type=int) or abort(404)
+    raw, flags = g.mb.fetch(f, uid)
+    if '\\Seen' not in flags:
+        g.mb.set_flag(f, [uid], '\\Seen', True)
+    info = message_info(PARSER.parsebytes(raw))
+    fo = g.mb.folder(f) or {'special': None}
+    return render_template('wm_read.html', m=info, uid=uid, folder=f, fspecial=fo['special'],
+                           img=request.args.get('img') == '1', **sidebar(f))
+
+@bp.route('/body')
+@login_required
+def body():
+    f = request.args.get('f', 'INBOX')
+    uid = request.args.get('uid', type=int) or abort(404)
+    img = request.args.get('img') == '1'
+    raw, _ = g.mb.fetch(f, uid)
+    parts = extract(PARSER.parsebytes(raw))
+    style = ('<style>body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:14px;'
+             'color:#1f2937;margin:18px;word-wrap:break-word;line-height:1.5}img{max-width:100%;height:auto}'
+             'pre{white-space:pre-wrap;font-family:inherit;margin:0}blockquote{border-left:3px solid #ddd;'
+             'margin:0;padding-left:12px;color:#555}a{color:#2563eb}</style>')
+    if parts['html']:
+        h = parts['html']
+        for cid, part in parts['cids'].items():
+            data = part.get_payload(decode=True) or b''
+            if len(data) < 5 * 1024 * 1024:
+                h = h.replace('cid:' + cid, 'data:%s;base64,%s' % (part.get_content_type(),
+                                                                    base64.b64encode(data).decode()))
+        doc = '<!doctype html><html><head><meta charset="utf-8"><base target="_blank">%s</head><body>%s</body></html>' % (style, h)
+    else:
+        t = html.escape(parts['text'] or '')
+        t = re.sub(r'(https?://[^\s<>&"]+)', r'<a href="\1">\1</a>', t)
+        doc = '<!doctype html><html><head><meta charset="utf-8"><base target="_blank">%s</head><body><pre>%s</pre></body></html>' % (style, t)
+    resp = Response(doc, mimetype='text/html')
+    src = 'data: https: http:' if img else 'data:'
+    resp.headers['Content-Security-Policy'] = (
+        "default-src 'none'; img-src %s; style-src 'unsafe-inline'%s; font-src data:; "
+        "frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox" % (src, ' https: http:' if img else ''))
+    resp.headers['Cache-Control'] = 'private, no-store'
+    return resp
+
+def download_name(fn):
+    ascii_fn = re.sub(r'[^A-Za-z0-9._-]+', '_', fn) or 'fisier'
+    return "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (ascii_fn, quote(fn))
+
+@bp.route('/att')
+@login_required
+def attachment():
+    f = request.args.get('f', 'INBOX')
+    uid = request.args.get('uid', type=int) or abort(404)
+    idx = request.args.get('i', type=int)
+    raw, _ = g.mb.fetch(f, uid)
+    msg = PARSER.parsebytes(raw)
+    for a in extract(msg)['attachments']:
+        if a['index'] == idx:
+            part = list(msg.walk())[idx]
+            return Response(part.get_payload(decode=True) or b'', mimetype='application/octet-stream',
+                            headers={'Content-Disposition': download_name(a['filename'])})
+    abort(404, 'Atașamentul nu există.')
+
+@bp.route('/source')
+@login_required
+def source():
+    f = request.args.get('f', 'INBOX')
+    uid = request.args.get('uid', type=int) or abort(404)
+    raw, _ = g.mb.fetch(f, uid)
+    return Response(raw, mimetype='application/octet-stream',
+                    headers={'Content-Disposition': download_name('mesaj-%d.eml' % uid)})
+
+@bp.route('/action', methods=['POST'])
+@login_required
+def action():
+    f = request.form.get('f', 'INBOX')
+    uids = [int(u) for u in request.form.getlist('uid') if u.isdigit()]
+    op = request.form.get('op', '')
+    back = request.form.get('back') or ''
+    if not back.startswith('/') or back.startswith('//'):
+        back = url_for('webmail.mailbox', f=f)
+    if not uids:
+        flash('Nu ai selectat niciun mesaj.', 'error')
+        return redirect(back)
+    if op == 'delete':
+        g.mb.delete(f, uids)
+    elif op in ('read', 'unread'):
+        g.mb.set_flag(f, uids, '\\Seen', op == 'read')
+    elif op in ('flag', 'unflag'):
+        g.mb.set_flag(f, uids, '\\Flagged', op == 'flag')
+    elif op == 'spam':
+        g.mb.move(f, uids, g.mb.special('junk'))
+    elif op == 'notspam':
+        g.mb.move(f, uids, 'INBOX')
+    elif op == 'move':
+        target = request.form.get('target', '')
+        if g.mb.folder(target):
+            g.mb.move(f, uids, target)
+    if op in ('delete', 'spam', 'notspam', 'move') and request.form.get('from_read'):
+        back = url_for('webmail.mailbox', f=f)
+    if op == 'unread' and request.form.get('from_read'):
+        back = url_for('webmail.mailbox', f=f)
+    return redirect(back)
+
+def my_row():
+    return get_db().execute('SELECT * FROM mailboxes WHERE email=?', (session['wm_user'],)).fetchone()
+
+@bp.route('/compose', methods=['GET', 'POST'])
+@login_required
+def compose():
+    me = session['wm_user']
+    row = my_row()
+    sig = (row['signature'] if row else '') or ''
+    if request.method == 'POST':
+        return send(row)
+    mode = request.args.get('mode', '')
+    f = request.args.get('f', 'INBOX')
+    uid = request.args.get('uid', type=int)
+    d = {'to': request.args.get('to', ''), 'cc': '', 'bcc': '', 'subject': '', 'body': '',
+         'in_reply_to': '', 'references': '', 'mode': mode, 'f': f, 'uid': uid or '', 'fwd': []}
+    sig_block = ('\n\n-- \n' + sig) if sig else ''
+    if mode in ('reply', 'replyall', 'forward') and uid:
+        raw, _ = g.mb.fetch(f, uid)
+        msg = PARSER.parsebytes(raw)
+        info = message_info(msg)
+        orig = info['parts']['text'] or html_to_text(info['parts']['html'])
+        subj = info['subject']
+        if mode == 'forward':
+            d['subject'] = subj if re.match(r'(?i)^fwd?:', subj) else 'Fwd: ' + subj
+            d['body'] = '%s\n\n---------- Mesaj redirecționat ----------\nDe la: %s\nData: %s\nSubiect: %s\nCătre: %s\n\n%s' % (
+                sig_block, info['from'], info['date_full'], subj, info['to'], orig)
+            d['fwd'] = info['attachments']
+        else:
+            d['subject'] = subj if re.match(r'(?i)^re:', subj) else 'Re: ' + subj
+            d['to'] = info['reply_to'] or info['from']
+            if mode == 'replyall':
+                taken = {a.lower() for _, a in addrs(d['to'])} | {me}
+                cc = []
+                for n, a in addrs(info['to'], info['cc']):
+                    if a and a.lower() not in taken:
+                        taken.add(a.lower())
+                        cc.append(formataddr((n, a)))
+                d['cc'] = ', '.join(cc)
+            mid = hget(msg, 'Message-ID')
+            d['in_reply_to'] = mid
+            d['references'] = (hget(msg, 'References') + ' ' + mid).strip()
+            quoted = '\n'.join('> ' + line for line in orig.splitlines())
+            d['body'] = '%s\n\nPe %s, %s a scris:\n%s' % (sig_block, info['date_full'], info['from'], quoted)
+    else:
+        d['body'] = sig_block
+    return render_template('wm_compose.html', d=d, **sidebar(None))
+
+def send(row):
+    me, pw = credentials()
+    form = request.form
+    d = {k: form.get(k, '') for k in ('to', 'cc', 'bcc', 'subject', 'body', 'in_reply_to', 'references', 'mode', 'f', 'uid')}
+    d['fwd'] = []
+    save_draft = bool(form.get('save_draft'))
+    rcpts = list(dict.fromkeys(a for _, a in addrs(d['to'], d['cc'], d['bcc']) if '@' in a))
+    if not rcpts and not save_draft:
+        flash('Adaugă cel puțin un destinatar valid.', 'error')
+        return render_template('wm_compose.html', d=d, **sidebar(None))
+
+    m = EmailMessage()
+    name = (row['name'] if row else '') or ''
+    m['From'] = formataddr((name, me)) if name else me
+    for h in ('to', 'cc', 'bcc'):
+        if d[h].strip():
+            m[h.capitalize()] = d[h].strip()
+    m['Subject'] = d['subject']
+    m['Date'] = formatdate(localtime=True)
+    m['Message-ID'] = make_msgid(domain=me.split('@', 1)[1])
+    if d['in_reply_to']:
+        m['In-Reply-To'] = d['in_reply_to']
+        m['References'] = d['references'] or d['in_reply_to']
+    m['User-Agent'] = 'MailPanel Webmail'
+    m.set_content(d['body'].replace('\r\n', '\n'))
+
+    def attach(data, ctype, filename):
+        maintype, _, subtype = (ctype or 'application/octet-stream').partition('/')
+        try:
+            m.add_attachment(data, maintype=maintype, subtype=subtype or 'octet-stream', filename=filename)
+        except Exception:
+            m.add_attachment(data, maintype='application', subtype='octet-stream', filename=filename)
+
+    for up in request.files.getlist('attachments'):
+        if up and up.filename:
+            attach(up.read(), up.mimetype or mimetypes.guess_type(up.filename)[0], up.filename)
+    fwd = [int(x) for x in form.getlist('fwd') if x.isdigit()]
+    if fwd and d['uid'].isdigit():
+        raw, _ = g.mb.fetch(d['f'], int(d['uid']))
+        orig = PARSER.parsebytes(raw)
+        allp = list(orig.walk())
+        for a in extract(orig)['attachments']:
+            if a['index'] in fwd:
+                attach(allp[a['index']].get_payload(decode=True) or b'', a['type'], a['filename'])
+
+    if save_draft:
+        g.mb.append(g.mb.special('drafts'), '(\\Draft \\Seen)', m.as_bytes())
+        flash('Ciorna a fost salvată.', 'ok')
+        return redirect(url_for('webmail.mailbox', f=g.mb.special('drafts')))
+
+    try:
+        s = smtplib.SMTP('127.0.0.1', 587, timeout=60)
+        s.starttls(context=_tls())
+        s.login(me, pw)
+        s.send_message(m, from_addr=me, to_addrs=rcpts)
+        s.quit()
+    except (smtplib.SMTPException, OSError) as e:
+        flash('Mesajul NU a fost trimis: %s' % e, 'error')
+        return render_template('wm_compose.html', d=d, **sidebar(None))
+    try:
+        g.mb.append(g.mb.special('sent'), '(\\Seen)', m.as_bytes())
+        if d['mode'] in ('reply', 'replyall') and d['uid'].isdigit():
+            g.mb.set_flag(d['f'], [int(d['uid'])], '\\Answered', True)
+    except Exception:
+        pass
+    flash('Mesaj trimis către %s.' % ', '.join(rcpts), 'ok')
+    return redirect(url_for('webmail.mailbox'))
+
+@bp.route('/settings', methods=['GET', 'POST'])
+@login_required
+def settings():
+    db = get_db()
+    row = my_row()
+    if request.method == 'POST':
+        op = request.form.get('op')
+        if op == 'profile' and row:
+            db.execute('UPDATE mailboxes SET name=?, signature=? WHERE id=?',
+                       (request.form.get('name', '').strip()[:100], request.form.get('signature', '')[:2000], row['id']))
+            db.commit()
+            flash('Profil salvat.', 'ok')
+        elif op == 'password' and row:
+            new = request.form.get('new', '')
+            prob = password_problem(new)
+            if not verify_password(request.form.get('current', ''), row['password']):
+                flash('Parola curentă este greșită.', 'error')
+            elif prob:
+                flash(prob, 'error')
+            elif new != request.form.get('confirm'):
+                flash('Parolele nu coincid.', 'error')
+            else:
+                db.execute('UPDATE mailboxes SET password=? WHERE id=?', (hash_password(new), row['id']))
+                db.commit()
+                session['wm_pw'] = FERNET.encrypt(new.encode()).decode()
+                flash('Parola a fost schimbată.', 'ok')
+        elif op == 'create_folder':
+            name = request.form.get('name', '').strip()
+            if not name or len(name) > 100 or any(c in name for c in '%*"\\/.') or any(ord(c) < 32 for c in name):
+                flash('Nume de dosar invalid (nu folosi . / % * " \\).', 'error')
+            else:
+                typ, _ = g.mb.c.create(q(utf7_encode(name)))
+                g.mb.c.subscribe(q(utf7_encode(name)))
+                flash('Dosar creat.' if typ == 'OK' else 'Dosarul nu a putut fi creat.', 'ok' if typ == 'OK' else 'error')
+        elif op == 'delete_folder':
+            raw = request.form.get('raw', '')
+            fo = g.mb.folder(raw)
+            if fo and not fo['special']:
+                g.mb.c.unsubscribe(q(raw))
+                typ, _ = g.mb.c.delete(q(raw))
+                flash('Dosar șters.' if typ == 'OK' else 'Dosarul nu a putut fi șters.', 'ok' if typ == 'OK' else 'error')
+        return redirect(url_for('webmail.settings'))
+    return render_template('wm_settings.html', row=row, **sidebar(None))

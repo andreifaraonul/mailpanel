@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% from '_ui.html' import theme_btn with context %}
+{% block bodyclass %}webmail{% endblock %}
+{% block body %}
+<div class="shell">
+  <aside class="side">
+    <a class="brand" href="{{ url_for('webmail.mailbox') }}"><span class="brand-mark">{{ icon('mail') }}</span><span>Webmail<small>{{ me.split('@')[1] if me else '' }}</small></span></a>
+    <a class="btn primary block compose-btn" href="{{ url_for('webmail.compose') }}">{{ icon('pen') }} Mesaj nou</a>
+    <nav class="nav">
+      {% set icons = {'inbox':'inbox','sent':'send','drafts':'draft','trash':'trash','junk':'shield-alert'} %}
+      {% for f in folders %}
+        {% if loop.index0 > 0 and not f.special and loop.previtem.special %}<div class="nav-label">Dosarele mele</div>{% endif %}
+        <a href="{{ url_for('webmail.mailbox', f=f.raw) }}" class="{{ 'on' if cur == f.raw }}">
+          {{ icon(icons.get(f.special, 'folder')) }}<span class="label">{{ f.label }}</span>
+          {% if f.unseen and f.special not in ('sent','trash','drafts') %}<span class="badge">{{ f.unseen }}</span>{% endif %}
+        </a>
+      {% endfor %}
+    </nav>
+    <div class="side-foot">
+      {% if quota %}
+      <div class="quota"><div class="row small"><span class="muted">{{ icon('hard-drive', 'sm') }} Spațiu</span><span class="spacer"></span><span class="muted">{{ quota.used|size }}{% if quota.limit %} / {{ quota.limit|size }}{% endif %}</span></div>
+        <div class="bar"><i style="width:{{ [quota.pct, 2]|max }}%"></i></div></div>
+      {% endif %}
+      <div class="who">
+        <div class="avatar">{{ (me or '?')[:1] }}</div>
+        <div class="who-text"><b title="{{ me }}">{{ me }}</b><span>Conectat</span></div>
+      </div>
+      <div class="side-actions">
+        <a class="btn sm icon" href="{{ url_for('webmail.settings') }}" title="Setări">{{ icon('sliders', 'sm') }}</a>
+        {{ theme_btn('btn sm icon') }}
+        <form method="post" action="{{ url_for('webmail.logout') }}">{{ csrf_field() }}<button class="btn sm" title="Ieșire">{{ icon('logout', 'sm') }} Ieșire</button></form>
+      </div>
+    </div>
+  </aside>
+  <div class="main">
+    <div class="mobile-bar"><button class="btn icon ghost" data-nav-toggle>{{ icon('menu') }}</button><span class="brand"><span class="brand-mark">{{ icon('mail') }}</span>Webmail</span><span class="spacer"></span><a class="btn sm primary" href="{{ url_for('webmail.compose') }}">{{ icon('pen', 'sm') }}</a></div>
+    <main class="wm-main">{% block main %}{% endblock %}</main>
+  </div>
+</div>
+{% endblock %}

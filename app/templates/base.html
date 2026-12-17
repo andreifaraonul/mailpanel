@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ro" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ panel_name() }}{% endblock %}</title>
+<script src="{{ url_for('static', filename='theme.js') }}?v={{ ASSET_V }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}?v={{ ASSET_V }}">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%235b5bf6'/%3E%3Cstop offset='1' stop-color='%238b5cf6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Crect x='7' y='9.5' width='18' height='13' rx='2.5' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='m8 11 8 6 8-6' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+</head>
+<body class="{% block bodyclass %}{% endblock %}">
+{% with msgs = get_flashed_messages(with_categories=true) %}{% if msgs %}
+<div class="flashes">{% for cat, m in msgs %}<div class="flash {{ cat }}">{{ icon('check-circle' if cat == 'ok' else 'alert') }}<div>{{ m }}</div><button class="x" data-close aria-label="Închide">{{ icon('x', 'sm') }}</button></div>{% endfor %}</div>
+{% endif %}{% endwith %}
+{% block body %}{% endblock %}
+<script src="{{ url_for('static', filename='app.js') }}?v={{ ASSET_V }}"></script>
+</body>
+</html>

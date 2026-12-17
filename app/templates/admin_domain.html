@@ -1,0 +1,128 @@
+{% extends 'admin_base.html' %}
+{% from '_mailbox_table.html' import mailbox_table with context %}
+{% from '_ui.html' import empty with context %}
+{% block title %}{{ d.name }} · {{ panel_name() }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="crumb" href="{{ url_for('admin.dashboard') }}">{{ icon('arrow-left', 'sm') }} Toate domeniile</a>
+    <div class="title-row">
+      <h1>{{ d.name }}</h1>
+      {% if d.active %}<span class="pill ok">activ</span>{% else %}<span class="pill warn">suspendat</span>{% endif %}
+      {% if dns and dns.connected %}<span class="pill ok">conectat</span>{% elif dns %}<span class="pill bad">DNS incomplet</span>{% else %}<span class="pill">neverificat</span>{% endif %}
+    </div>
+    <form method="post" action="{{ url_for('admin.domain_edit', did=d.id) }}" class="desc-form">{{ csrf_field() }}
+      <input name="description" value="{{ d.description }}" placeholder="Adaugă o descriere / client…"><button class="btn sm ghost">{{ icon('check', 'sm') }}</button></form>
+  </div>
+  <div class="actions">
+    <form method="post" action="{{ url_for('admin.domain_toggle', did=d.id) }}" {% if d.active %}data-confirm="Suspenzi tot domeniul {{ d.name }}? Nicio adresă nu va mai putea trimite, primi sau intra în cont."{% endif %}>{{ csrf_field() }}
+      {% if d.active %}<button class="btn warn">{{ icon('pause-circle') }} Suspendă domeniul</button>
+      {% else %}<button class="btn primary">{{ icon('play-circle') }} Reactivează domeniul</button>{% endif %}</form>
+  </div>
+</div>
+
+<nav class="tabs">
+  <a href="#connect"><span class="step">1</span> Conectare DNS</a>
+  <a href="#mailboxes"><span class="step">2</span> Adrese email <span class="count">{{ mailboxes|length }}</span></a>
+  <a href="#aliases"><span class="step">3</span> Redirecționări <span class="count">{{ aliases|length }}</span></a>
+</nav>
+
+<section class="card" id="connect">
+  <div class="card-head">
+    <h2><span class="ic">{{ icon('link') }}</span> Conectare domeniu</h2>
+    <div class="actions">
+      <form method="post" action="{{ url_for('admin.domain_dkim', did=d.id) }}" data-confirm="Generezi o cheie DKIM nouă? Va trebui actualizat și DNS-ul.">{{ csrf_field() }}<button class="btn sm ghost">{{ icon('key', 'sm') }} Regenerează DKIM</button></form>
+      <form method="post" action="{{ url_for('admin.domain_check', did=d.id) }}">{{ csrf_field() }}<button class="btn primary">{{ icon('radar') }} Verifică DNS acum</button></form>
+    </div>
+  </div>
+  {% if not dns %}
+    <div class="callout">{{ icon('info') }}<div>Intră în contul unde ai cumpărat domeniul <b>{{ d.name }}</b> (ROTLD, GoDaddy, Cloudflare etc.), la <b>DNS / Zone DNS</b>, adaugă înregistrările de mai jos, apoi apasă <b>Verifică DNS acum</b>.</div></div>
+  {% elif dns.connected %}
+    <div class="callout ok">{{ icon('check-circle') }}<div>Domeniul este conectat. Mailurile pentru <b>@{{ d.name }}</b> ajung pe acest server și cele trimise sunt semnate DKIM. <span class="muted">Verificat la {{ dns.checked|datetime }}.</span></div></div>
+  {% else %}
+    <div class="callout bad">{{ icon('alert') }}<div>Mai lipsesc înregistrări <span class="muted">(verificat la {{ dns.checked|datetime }})</span>. Corectează rândurile marcate cu roșu. Propagarea DNS poate dura de la câteva minute la câteva ore.</div></div>
+  {% endif %}
+  <div class="table-wrap">
+  <table class="table dns">
+    <thead><tr><th></th><th>Tip</th><th>Nume / Host</th><th>Valoare</th><th>Găsit acum în DNS</th></tr></thead>
+    <tbody>
+    {% for r in records %}
+      {% set res = dns.results.get(r.key) if dns else none %}
+      <tr>
+        <td class="st">{% if not res %}<span class="none">{{ icon('dots') }}</span>
+          {% elif res.ok %}<span class="ok" title="Corect">{{ icon('check-circle') }}</span>
+          {% elif r.key in ('dmarc','ptr') %}<span class="warn" title="Recomandat">{{ icon('alert') }}</span>
+          {% else %}<span class="bad" title="Lipsește / greșit">{{ icon('x-circle') }}</span>{% endif %}</td>
+        <td><span class="pill plain info">{{ r.type }}</span></td>
+        <td><code class="copy" data-copy>{{ r.name }}</code></td>
+        <td><code class="copy wrap" data-copy>{{ r.value }}</code><div class="muted small" style="margin-top:4px">{{ r.note }}</div></td>
+        <td class="found">{% if res %}{{ res.found }}{% if res.warn %}<div class="err">{{ res.warn }}</div>{% endif %}{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="callout warn" style="margin-bottom:0">{{ icon('info') }}<div>Click pe o valoare o copiază. Înregistrările <b>A</b> și <b>PTR</b> sunt comune pentru tot serverul (le setezi o singură dată).<br>
+  Setări pentru Outlook / telefon: IMAP <code>{{ c.hostname }}</code> port 993 SSL · SMTP <code>{{ c.hostname }}</code> port 465 SSL sau 587 STARTTLS · utilizator = adresa completă.</div></div>
+</section>
+
+<section class="card" id="mailboxes">
+  <div class="card-head"><h2><span class="ic">{{ icon('at') }}</span> Adrese email <span class="count">{{ mailboxes|length }}</span></h2></div>
+  <form method="post" action="{{ url_for('admin.mailbox_add', did=d.id) }}" class="row-form boxed">
+    {{ csrf_field() }}
+    <div class="addr"><input name="local_part" placeholder="nume" required pattern="[A-Za-z0-9._+\-]+"><span>@{{ d.name }}</span></div>
+    <input name="name" placeholder="Nume afișat (ex: Ion Popescu)">
+    <div class="pw"><input name="password" type="text" placeholder="Parolă (min 8)" required minlength="8" data-pw autocomplete="off"><button type="button" class="btn icon" data-genpw title="Generează parolă">{{ icon('dice') }}</button></div>
+    <label class="inline-label">{{ icon('hard-drive', 'sm') }}<input name="quota_mb" type="number" min="0" value="2048" title="Spațiu în MB (0 = nelimitat)"> MB</label>
+    <button class="btn primary">{{ icon('plus') }} Creează adresa</button>
+  </form>
+  {% if mailboxes %}
+    {{ mailbox_table(mailboxes, usage, url_for('admin.domain', did=d.id) ~ '#mailboxes') }}
+  {% else %}
+    {{ empty('at', 'Nicio adresă pe acest domeniu. Creează prima adresă mai sus.') }}
+  {% endif %}
+</section>
+
+<section class="card" id="aliases">
+  <div class="card-head"><h2><span class="ic">{{ icon('forward') }}</span> Redirecționări / aliasuri <span class="count">{{ aliases|length }}</span></h2></div>
+  <form method="post" action="{{ url_for('admin.alias_add', did=d.id) }}" class="row-form boxed">
+    {{ csrf_field() }}
+    <div class="addr"><input name="source" placeholder="contact (sau * = orice)"><span>@{{ d.name }}</span></div>
+    <span class="muted">{{ icon('arrow-right') }}</span>
+    <input name="destination" class="grow" placeholder="ion@{{ d.name }}, altcineva@gmail.com" required>
+    <button class="btn primary">{{ icon('plus') }} Adaugă</button>
+  </form>
+  {% if aliases %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>De la</th><th>Trimite către</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for a in aliases %}
+      <tr>
+        <td><div class="cell-main"><div class="ic">{{ icon('forward') }}</div><b>{{ ('* (orice adresă) ' ~ a.source) if a.source.startswith('@') else a.source }}</b></div></td>
+        <td>{{ a.destination }}</td>
+        <td>{% if a.active %}<span class="pill ok">activă</span>{% else %}<span class="pill warn">oprită</span>{% endif %}</td>
+        <td class="right"><div class="row-actions">
+          <form method="post" action="{{ url_for('admin.alias_toggle', aid=a.id) }}" class="inline">{{ csrf_field() }}
+            {% if a.active %}<button class="btn sm warn">{{ icon('pause-circle', 'sm') }} Oprește</button>{% else %}<button class="btn sm success">{{ icon('play-circle', 'sm') }} Pornește</button>{% endif %}</form>
+          <form method="post" action="{{ url_for('admin.alias_delete', aid=a.id) }}" class="inline" data-confirm="Ștergi redirecționarea {{ a.source }}?">{{ csrf_field() }}<button class="btn sm icon danger" title="Șterge">{{ icon('trash', 'sm') }}</button></form>
+        </div></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+    {{ empty('forward', 'Nicio redirecționare.') }}
+  {% endif %}
+</section>
+
+<section class="card danger-zone">
+  <div class="card-head"><h2><span class="ic" style="background:var(--bad-soft);color:var(--bad)">{{ icon('trash') }}</span> Șterge domeniul</h2></div>
+  <form method="post" action="{{ url_for('admin.domain_delete', did=d.id) }}" class="row-form" data-confirm="Sigur ștergi domeniul {{ d.name }} cu toate adresele și mesajele?">
+    {{ csrf_field() }}
+    <input name="confirm" placeholder="scrie {{ d.name }} pentru confirmare" required class="grow" autocomplete="off">
+    <button class="btn danger solid">{{ icon('trash') }} Șterge definitiv domeniul și toate mailurile</button>
+  </form>
+</section>
+{% endblock %}

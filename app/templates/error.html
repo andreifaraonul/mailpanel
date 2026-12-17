@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% from '_ui.html' import theme_btn with context %}
+{% block title %}Eroare {{ code }}{% endblock %}
+{% block bodyclass %}auth{% endblock %}
+{% block body %}
+<div class="auth-corner">{{ theme_btn() }}</div>
+<div class="auth-card">
+  <div class="brand-mark big">{{ icon('alert') }}</div>
+  <h1>Eroare {{ code }}</h1>
+  <p class="muted">{{ msg }}</p>
+  <a class="btn primary block" href="/" data-back>{{ icon('arrow-left') }} Înapoi</a>
+</div>
+{% endblock %}

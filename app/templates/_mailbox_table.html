@@ -1,0 +1,45 @@
+{% macro mailbox_table(rows, usage, back) %}
+<form method="post" action="{{ url_for('admin.mailbox_bulk') }}">
+  {{ csrf_field() }}
+  <input type="hidden" name="back" value="{{ back }}">
+  <div class="bulkbar">
+    <label class="check sel"><input type="checkbox" data-selectall="ids"> Toate</label>
+    <span class="muted small">Cu cele selectate:</span>
+    <button class="btn sm success" name="op" value="active">{{ icon('check', 'sm') }} Activează</button>
+    <button class="btn sm warn" name="op" value="suspended">{{ icon('pause-circle', 'sm') }} Suspendă</button>
+    <button class="btn sm danger" name="op" value="blocked">{{ icon('ban', 'sm') }} Blochează</button>
+    <button class="btn sm danger" name="op" value="delete" data-confirm="Ștergi definitiv adresele selectate și TOATE mesajele lor?">{{ icon('trash', 'sm') }} Șterge</button>
+  </div>
+  <div class="table-wrap">
+  <table class="table mailboxes">
+    <thead><tr><th></th><th>Adresă</th><th>Spațiu folosit</th><th>Status</th><th class="right">Acțiuni</th></tr></thead>
+    <tbody>
+    {% for m in rows %}
+      {% set used = usage.get(m.email, 0) %}
+      <tr class="st-{{ m.status }}">
+        <td style="width:30px"><input type="checkbox" name="ids" value="{{ m.id }}"></td>
+        <td><div class="cell-main"><div class="avatar">{{ (m.name or m.email)[:1] }}</div><div><b>{{ m.email }}</b><span class="muted small">{{ m.name or '—' }}</span></div></div></td>
+        <td class="small">
+          {{ used|size }} <span class="muted">/ {{ (m.quota_mb ~ ' MB') if m.quota_mb else 'nelimitat' }}</span>
+          {% if m.quota_mb %}<div class="bar"><i style="width:{{ [100, (used / (m.quota_mb*1048576) * 100)|round(0)]|min }}%"></i></div>{% endif %}
+        </td>
+        <td><span class="pill {{ STATUS[m.status][1] }}" title="{{ STATUS[m.status][2] }}">{{ STATUS[m.status][0] }}</span></td>
+        <td class="right"><div class="row-actions">
+          {% if m.status != 'active' %}<button class="btn sm success" formaction="{{ url_for('admin.mailbox_status', mid=m.id) }}" name="status" value="active" title="Reactivează">{{ icon('play-circle', 'sm') }} Activează</button>{% endif %}
+          {% if m.status != 'suspended' %}<button class="btn sm icon warn" formaction="{{ url_for('admin.mailbox_status', mid=m.id) }}" name="status" value="suspended" title="Suspendă: {{ STATUS['suspended'][2] }}">{{ icon('pause-circle', 'sm') }}</button>{% endif %}
+          {% if m.status != 'blocked' %}<button class="btn sm icon danger" formaction="{{ url_for('admin.mailbox_status', mid=m.id) }}" name="status" value="blocked" title="Blochează: {{ STATUS['blocked'][2] }}">{{ icon('ban', 'sm') }}</button>{% endif %}
+          <a class="btn sm icon" href="{{ url_for('admin.mailbox_edit', mid=m.id) }}" title="Editează / schimbă parola">{{ icon('pen', 'sm') }}</a>
+          <button class="btn sm icon danger" formaction="{{ url_for('admin.mailbox_delete', mid=m.id) }}" data-confirm="Ștergi {{ m.email }} și TOATE mesajele ei?" title="Șterge definitiv">{{ icon('trash', 'sm') }}</button>
+        </div></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</form>
+<div class="legend">
+  <span><span class="pill ok">Activă</span> funcționează normal</span>
+  <span><span class="pill warn">Suspendată</span> fără login, dar primește mail</span>
+  <span><span class="pill bad">Blocată</span> fără login, mailurile sunt respinse</span>
+</div>
+{% endmacro %}

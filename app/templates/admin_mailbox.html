@@ -1,0 +1,52 @@
+{% extends 'admin_base.html' %}
+{% block title %}{{ m.email }} · {{ panel_name() }}{% endblock %}
+{% block content %}
+<div class="page-head"><div>
+  <a class="crumb" href="{{ url_for('admin.domain', did=m.domain_id) }}#mailboxes">{{ icon('arrow-left', 'sm') }} {{ m.domain }}</a>
+  <div class="title-row"><div class="avatar" style="width:44px;height:44px;font-size:17px">{{ (m.name or m.email)[:1] }}</div><h1>{{ m.email }}</h1>
+    <span class="pill {{ STATUS[m.status][1] }}">{{ STATUS[m.status][0] }}</span></div>
+  <div class="sub">Creată la {{ m.created_at }}</div>
+</div></div>
+<div class="grid2">
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('pen') }}</span> Detalii cont</h2></div>
+  <form method="post" class="stack" id="editform">
+    {{ csrf_field() }}
+    <label>Nume afișat<input name="name" value="{{ m.name }}" placeholder="ex: Ion Popescu"></label>
+    <label>Spațiu alocat (MB, 0 = nelimitat)<input name="quota_mb" type="number" min="0" value="{{ m.quota_mb }}"></label>
+    <label>Parolă nouă <span class="muted">(lasă gol ca să rămână cea veche)</span>
+      <div class="pw"><input name="password" type="text" minlength="8" autocomplete="off" data-pw placeholder="••••••••"><button type="button" class="btn" data-genpw>{{ icon('dice') }} Generează</button></div>
+    </label>
+    <fieldset class="status-choice">
+      <legend>Acces la cont</legend>
+      {% set sic = {'active': 'check-circle', 'suspended': 'pause-circle', 'blocked': 'ban'} %}
+      {% for k, v in STATUS.items() %}
+      <label class="radio {{ v[1] }}"><input type="radio" name="status" value="{{ k }}" {{ 'checked' if m.status == k }}>{{ icon(sic[k]) }}
+        <span><b>{{ v[0] }}</b><span class="muted small">{{ v[2] }}</span></span></label>
+      {% endfor %}
+    </fieldset>
+    <div class="actions"><button class="btn primary">{{ icon('check') }} Salvează</button>
+      <a class="btn ghost" href="{{ url_for('admin.domain', did=m.domain_id) }}#mailboxes">Anulează</a></div>
+  </form>
+</section>
+<div>
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('info') }}</span> Setări pentru client de mail</h2></div>
+  <dl class="kv">
+    <dt>Utilizator</dt><dd><code class="copy" data-copy>{{ m.email }}</code></dd>
+    <dt>IMAP</dt><dd>{{ cfg_host }} · 993 · SSL</dd>
+    <dt>SMTP</dt><dd>{{ cfg_host }} · 465 SSL / 587 STARTTLS</dd>
+    <dt>Webmail</dt><dd><a href="{{ webmail_url() }}" target="_blank" rel="noopener">{{ webmail_url() }}</a></dd>
+  </dl>
+</section>
+<section class="card danger-zone">
+  <div class="card-head"><h2><span class="ic" style="background:var(--bad-soft);color:var(--bad)">{{ icon('trash') }}</span> Șterge adresa</h2></div>
+  <form method="post" action="{{ url_for('admin.mailbox_delete', mid=m.id) }}" data-confirm="Ștergi {{ m.email }} și TOATE mesajele ei?">
+    {{ csrf_field() }}<input type="hidden" name="back" value="{{ url_for('admin.domain', did=m.domain_id) }}#mailboxes">
+    <p class="muted small" style="margin-top:0">Adresa și toate mesajele ei se șterg definitiv de pe server.</p>
+    <button class="btn danger solid">{{ icon('trash') }} Șterge definitiv</button>
+  </form>
+</section>
+</div>
+</div>
+{% endblock %}

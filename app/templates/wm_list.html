@@ -1,0 +1,62 @@
+{% extends 'wm_base.html' %}
+{% from '_ui.html' import empty with context %}
+{% block title %}{{ flabel }}{% for f in folders if f.raw == folder and f.unseen %} ({{ f.unseen }}){% endfor %} · Webmail{% endblock %}
+{% block main %}
+<div class="wm-head">
+  <h1>{{ flabel }} <span class="muted small">{{ total }} mesaje{% if q %} găsite pentru „{{ q }}”{% endif %}</span></h1>
+  <form class="search" method="get" action="{{ url_for('webmail.mailbox') }}">
+    {{ icon('search', 'sm') }}
+    <input type="hidden" name="f" value="{{ folder }}">
+    <input name="q" value="{{ q }}" placeholder="Caută în {{ flabel }}…">
+    {% if q %}<a class="btn sm icon ghost" href="{{ url_for('webmail.mailbox', f=folder) }}" title="Șterge căutarea">{{ icon('x', 'sm') }}</a>{% endif %}
+  </form>
+</div>
+<form method="post" action="{{ url_for('webmail.action') }}" id="bulk">
+  {{ csrf_field() }}
+  <input type="hidden" name="f" value="{{ folder }}">
+  <input type="hidden" name="back" value="{{ request.full_path }}">
+  <div class="toolbar">
+    <label class="check" style="padding:0 6px"><input type="checkbox" data-selectall></label>
+    <span class="sep"></span>
+    <button class="btn sm icon ghost" name="op" value="read" title="Marchează citit">{{ icon('mail-open', 'sm') }}</button>
+    <button class="btn sm icon ghost" name="op" value="unread" title="Marchează necitit">{{ icon('mail-dot', 'sm') }}</button>
+    <button class="btn sm icon ghost" name="op" value="flag" title="Marchează cu stea">{{ icon('star', 'sm') }}</button>
+    {% if fspecial == 'junk' %}<button class="btn sm ghost" name="op" value="notspam" title="Nu e spam">{{ icon('shield-check', 'sm') }} Nu e spam</button>
+    {% else %}<button class="btn sm icon ghost" name="op" value="spam" title="Raportează spam">{{ icon('shield-alert', 'sm') }}</button>{% endif %}
+    {% if fspecial in ('trash','junk') %}<button class="btn sm danger" name="op" value="delete" data-perm>{{ icon('trash', 'sm') }} Șterge definitiv</button>
+    {% else %}<button class="btn sm icon ghost" name="op" value="delete" title="Șterge">{{ icon('trash', 'sm') }}</button>{% endif %}
+    <span class="sep"></span>
+    <select name="target" aria-label="Mută în">
+      <option value="">Mută în…</option>
+      {% for f in folders if f.raw != folder %}<option value="{{ f.raw }}">{{ f.label }}</option>{% endfor %}
+    </select>
+    <button class="btn sm icon ghost" name="op" value="move" title="Mută">{{ icon('folder-move', 'sm') }}</button>
+    <a class="btn sm icon ghost" href="{{ request.full_path }}" title="Reîmprospătează">{{ icon('refresh', 'sm') }}</a>
+    <span class="spacer"></span>
+    {% if pages > 1 %}
+    <span class="pager">
+      <span class="muted small">{{ page }} / {{ pages }}</span>
+      {% if page > 1 %}<a class="btn sm icon" href="{{ url_for('webmail.mailbox', f=folder, q=q, p=page-1) }}">{{ icon('chevron-left', 'sm') }}</a>{% endif %}
+      {% if page < pages %}<a class="btn sm icon" href="{{ url_for('webmail.mailbox', f=folder, q=q, p=page+1) }}">{{ icon('chevron-right', 'sm') }}</a>{% endif %}
+    </span>
+    {% endif %}
+  </div>
+  {% if msgs %}
+  <div class="msglist">
+    {% for m in msgs %}
+    {% set link = url_for('webmail.read', f=folder, uid=m.uid) %}
+    <div class="msg {{ 'unread' if not m.seen }}">
+      <label class="check"><input type="checkbox" name="uid" value="{{ m.uid }}"></label>
+      <span class="star {{ 'on' if m.flagged }}">{{ icon('star', 'sm fill' if m.flagged else 'sm') }}</span>
+      <a class="from" href="{{ link }}">{{ ('Către: ' ~ m.to) if fspecial in ('sent','drafts') else m.from }}</a>
+      <a class="subj" href="{{ link }}">{% if m.answered %}<span class="muted">{{ icon('reply', 'sm') }} </span>{% endif %}{{ m.subject }}</a>
+      <span class="att">{% if m.attach %}{{ icon('paperclip', 'sm') }}{% endif %}</span>
+      <a class="date" href="{{ link }}" title="{{ m.date_full }}">{{ m.date }}</a>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+    {{ empty('search' if q else 'inbox', 'Niciun rezultat.' if q else 'Niciun mesaj în acest dosar.') }}
+  {% endif %}
+</form>
+{% endblock %}

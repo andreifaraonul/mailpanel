@@ -1,0 +1,36 @@
+{% extends 'admin_base.html' %}
+{% from '_ui.html' import empty with context %}
+{% block title %}Coadă mail · {{ panel_name() }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Coadă mail</h1><div class="sub">Mesaje care așteaptă să fie livrate sau au întârzieri.</div></div>
+  <div class="actions">
+    <form method="post">{{ csrf_field() }}<input type="hidden" name="op" value="flush"><button class="btn">{{ icon('refresh') }} Reîncearcă tot</button></form>
+    {% if items %}<form method="post" data-confirm="Ștergi TOATE mesajele din coadă?">{{ csrf_field() }}<input type="hidden" name="op" value="delete_all"><button class="btn danger">{{ icon('trash') }} Golește coada</button></form>{% endif %}
+  </div>
+</div>
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('layers') }}</span> Mesaje în coadă <span class="count">{{ items|length }}</span></h2></div>
+  {% if items %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>ID</th><th>Coadă</th><th>Expeditor</th><th>Destinatari / motiv</th><th>Mărime</th><th></th></tr></thead>
+    <tbody>
+    {% for it in items %}
+      <tr>
+        <td><code>{{ it.queue_id }}</code></td>
+        <td><span class="pill {{ 'warn' if it.queue_name == 'deferred' else 'info' }}">{{ it.queue_name }}</span></td>
+        <td>{{ it.sender }}</td>
+        <td>{% for r in it.recipients %}<div><b>{{ r.address }}</b>{% if r.delay_reason %}<div class="muted small">{{ r.delay_reason }}</div>{% endif %}</div>{% endfor %}</td>
+        <td class="nowrap">{{ it.message_size|size }}</td>
+        <td class="right"><form method="post">{{ csrf_field() }}<input type="hidden" name="op" value="delete"><input type="hidden" name="id" value="{{ it.queue_id }}"><button class="btn sm icon danger" title="Șterge">{{ icon('trash', 'sm') }}</button></form></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+    {{ empty('check-circle', 'Coada este goală. Toate mesajele au fost livrate.') }}
+  {% endif %}
+</section>
+{% endblock %}

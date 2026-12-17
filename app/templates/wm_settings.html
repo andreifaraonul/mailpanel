@@ -1,0 +1,40 @@
+{% extends 'wm_base.html' %}
+{% block title %}Setări · Webmail{% endblock %}
+{% block main %}
+<div class="wm-head"><h1>Setări</h1></div>
+<div class="settings-grid">
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('user') }}</span> Profil</h2></div>
+  <form method="post" class="stack">{{ csrf_field() }}<input type="hidden" name="op" value="profile">
+    <label>Nume afișat (apare la destinatari)<input name="name" value="{{ row.name if row else '' }}"></label>
+    <label>Semnătură<textarea name="signature" rows="4">{{ row.signature if row else '' }}</textarea></label>
+    <div><button class="btn primary">{{ icon('check') }} Salvează</button></div>
+  </form>
+</section>
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('key') }}</span> Schimbă parola</h2></div>
+  <form method="post" class="stack">{{ csrf_field() }}<input type="hidden" name="op" value="password">
+    <label>Parola curentă<input name="current" type="password" required autocomplete="current-password"></label>
+    <label>Parolă nouă<input name="new" type="password" required minlength="8" autocomplete="new-password"></label>
+    <label>Confirmă<input name="confirm" type="password" required minlength="8" autocomplete="new-password"></label>
+    <div><button class="btn primary">{{ icon('check') }} Schimbă parola</button></div>
+  </form>
+</section>
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('folder') }}</span> Dosare</h2></div>
+  <table class="table">
+    {% for f in folders %}
+    <tr><td><div class="cell-main"><div class="ic">{{ icon({'inbox':'inbox','sent':'send','drafts':'draft','trash':'trash','junk':'shield-alert'}.get(f.special, 'folder'), 'sm') }}</div>{{ f.label }}</div></td><td class="muted small">{{ f.total }} mesaje</td>
+      <td class="right">{% if not f.special %}<form method="post" class="inline" data-confirm="Ștergi dosarul {{ f.label }} cu toate mesajele din el?">{{ csrf_field() }}<input type="hidden" name="op" value="delete_folder"><input type="hidden" name="raw" value="{{ f.raw }}"><button class="btn sm icon danger" title="Șterge">{{ icon('trash', 'sm') }}</button></form>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+  <form method="post" class="row-form mt">{{ csrf_field() }}<input type="hidden" name="op" value="create_folder">
+    <input name="name" placeholder="Nume dosar nou" required class="grow"><button class="btn primary">{{ icon('folder-plus') }} Creează</button></form>
+</section>
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('sun') }}</span> Aspect</h2></div>
+  <p class="muted" style="margin-top:0">Comută între tema luminoasă și cea întunecată. Alegerea se salvează în acest browser.</p>
+  <button type="button" class="btn" data-theme-toggle><span class="show-light">{{ icon('moon') }} Treci pe tema întunecată</span><span class="show-dark">{{ icon('sun') }} Treci pe tema luminoasă</span></button>
+</section>
+</div>
+{% endblock %}

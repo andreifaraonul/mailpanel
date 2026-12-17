@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""MailPanel command line tool (run as root).
+
+  mailctl init-db
+  mailctl admin-add <user> [parola]       creează administrator panou
+  mailctl admin-passwd <user> [parola]    resetează parola unui administrator
+  mailctl domain-add <domeniu>
+  mailctl mailbox-add <email> [parola] [cota_mb]
+  mailctl mailbox-passwd <email> [parola]
+  mailctl list                            listează domenii / căsuțe / aliasuri
+  mailctl hostname <mail.domeniu.ro>      schimbă hostname-ul serverului de mail
+  mailctl ssl [nume_suplimentare...]      certificat Let's Encrypt pentru hostname (+ extra)
+  mailctl dns <domeniu>                   afișează înregistrările DNS necesare
+"""
+import getpass
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+
+sys.path.insert(0, '/opt/mailpanel/app')
+from common import (migrate, DB_PATH, HELPER, hash_password, password_problem, normalize_domain,  # noqa: E402
+                    valid_local, cfg)
+
+
+def db():
+    con = sqlite3.connect(DB_PATH, timeout=15)
+    con.row_factory = sqlite3.Row
+    con.execute('PRAGMA foreign_keys=ON')
+    return con
+
+
+def ask_password(given=None):
+    pw = given
+    if pw is None:
+        pw = getpass.getpass('Parolă: ')
+        if pw != getpass.getpass('Confirmă: '):
+            sys.exit('Parolele nu coincid.')
+    prob = password_problem(pw)
+    if prob:
+        sys.exit(prob)
+    return pw
+
+
+def helper(*args):
+    r = subprocess.run([HELPER] + list(args), text=True)
+    if r.returncode:
+        sys.exit(r.returncode)
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ('-h', '--help', 'help'):
+        print(__doc__)
+        return
+    cmd, args = argv[1], argv[2:]
+    if cmd == 'init-db':
+        migrate(db())
+        print('Baza de date inițializată / actualizată:', DB_PATH)
+    elif cmd in ('admin-add', 'admin-passwd'):
+        user = args[0]
+        pw = ask_password(args[1] if len(args) > 1 else None)
+        con = db()
+        if cmd == 'admin-add':
+            con.execute('INSERT INTO admins (username, password) VALUES (?,?)', (user, hash_password(pw)))
+        else:
+            if not con.execute('UPDATE admins SET password=? WHERE username=?', (hash_password(pw), user)).rowcount:
+                sys.exit('Administratorul nu există.')
+        con.commit()
+        print('OK')
+    elif cmd == 'domain-add':
+        name = normalize_domain(args[0])
+        if not name:
+            sys.exit('Domeniu invalid.')
+        con = db()
+        con.execute('INSERT INTO domains (name) VALUES (?)', (name,))
+        con.commit()
+        helper('dkim-add', name)
+        print('Domeniu adăugat:', name)
+    elif cmd == 'mailbox-add':
+        email = args[0].lower()
+        local, _, dom = email.partition('@')
+        con = db()
+        d = con.execute('SELECT id FROM domains WHERE name=?', (dom,)).fetchone()
+        if not d or not valid_local(local):
+            sys.exit('Adresă invalidă sau domeniul nu există.')
+        pw = ask_password(args[1] if len(args) > 1 else None)
+        quota = int(args[2]) if len(args) > 2 else 2048
+        con.execute('INSERT INTO mailboxes (domain_id, local_part, email, password, quota_mb) VALUES (?,?,?,?,?)',
+                    (d['id'], local, email, hash_password(pw), quota))
+        con.commit()
+        print('Căsuță creată:', email)
+    elif cmd == 'mailbox-passwd':
+        email = args[0].lower()
+        pw = ask_password(args[1] if len(args) > 1 else None)
+        con = db()
+        if not con.execute('UPDATE mailboxes SET password=? WHERE email=?', (hash_password(pw), email)).rowcount:
+            sys.exit('Căsuța nu există.')
+        con.commit()
+        print('OK')
+    elif cmd == 'list':
+        con = db()
+        for d in con.execute('SELECT * FROM domains ORDER BY name'):
+            print('%s%s' % (d['name'], '' if d['active'] else '  [inactiv]'))
+            for m in con.execute('SELECT * FROM mailboxes WHERE domain_id=? ORDER BY email', (d['id'],)):
+                print('   ✉ %-40s %s MB  [%s]' % (m['email'], m['quota_mb'] or '∞', m['status']))
+            for a in con.execute('SELECT * FROM aliases WHERE domain_id=? ORDER BY source', (d['id'],)):
+                print('   → %-40s %s' % (a['source'], a['destination']))
+    elif cmd == 'hostname':
+        helper('set-hostname', args[0].lower())
+        print('Hostname setat:', args[0].lower())
+    elif cmd == 'ssl':
+        names = [cfg()['hostname']] + [a.lower() for a in args]
+        helper('ssl', *names)
+    elif cmd == 'dns':
+        dom = normalize_domain(args[0])
+        out = subprocess.run([HELPER, 'dkim-show', dom], capture_output=True, text=True).stdout
+        dkim = ''.join(re.findall(r'"([^"]*)"', out))
+        c = cfg()
+        print('MX   %-32s %s (prioritate 10)' % (dom, c['hostname']))
+        print('TXT  %-32s v=spf1 mx a:%s ip4:%s ~all' % (dom, c['hostname'], c['public_ip']))
+        print('TXT  %-32s %s' % ('mail._domainkey.' + dom, dkim))
+        print('TXT  %-32s v=DMARC1; p=quarantine; rua=mailto:postmaster@%s; fo=1' % ('_dmarc.' + dom, dom))
+        print('PTR  %-32s %s  (setat la furnizorul IP-ului)' % (c['public_ip'], c['hostname']))
+    else:
+        print(__doc__)
+        sys.exit(1)
+
+
+if __name__ == '__main__':
+    if os.geteuid() != 0:
+        sys.exit('Rulează ca root.')
+    try:
+        main(sys.argv)
+    except sqlite3.IntegrityError as e:
+        sys.exit('Există deja: %s' % e)
+    except IndexError:
+        sys.exit(__doc__)

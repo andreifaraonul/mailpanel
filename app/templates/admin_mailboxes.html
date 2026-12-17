@@ -1,0 +1,28 @@
+{% extends 'admin_base.html' %}
+{% from '_mailbox_table.html' import mailbox_table with context %}
+{% from '_ui.html' import empty with context %}
+{% block title %}Adrese email · {{ panel_name() }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Adrese email</h1><div class="sub">Toate adresele de pe toate domeniile, într-un singur loc.</div></div>
+</div>
+<section class="card">
+  <div class="card-head">
+    <h2><span class="ic">{{ icon('at') }}</span> Adrese <span class="count">{{ rows|length }}</span></h2>
+    <form method="get" class="row-form">
+      <div class="search">{{ icon('search', 'sm') }}<input name="q" value="{{ q }}" placeholder="Caută adresă sau nume…" style="width:240px"></div>
+      <select name="status">
+        <option value="">Toate statusurile</option>
+        {% for k, v in STATUS.items() %}<option value="{{ k }}" {{ 'selected' if st == k }}>{{ v[0] }}</option>{% endfor %}
+      </select>
+      <button class="btn">{{ icon('filter', 'sm') }} Filtrează</button>
+      {% if q or st %}<a class="btn icon ghost" href="{{ url_for('admin.mailboxes') }}" title="Resetează">{{ icon('x') }}</a>{% endif %}
+    </form>
+  </div>
+  {% if rows %}
+    {{ mailbox_table(rows, usage, request.full_path) }}
+  {% else %}
+    {{ empty('search' if q or st else 'at', 'Niciun rezultat.' if q or st else 'Nicio adresă încă. Intră pe un domeniu ca să creezi adrese.') }}
+  {% endif %}
+</section>
+{% endblock %}

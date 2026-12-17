@@ -1,0 +1,38 @@
+{% extends 'admin_base.html' %}
+{% block title %}Cont admin · {{ panel_name() }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Cont admin</h1><div class="sub">Datele tale de autentificare și ceilalți administratori.</div></div>
+</div>
+<div class="grid2">
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('key') }}</span> Schimbă parola</h2></div>
+  <form method="post" class="stack">{{ csrf_field() }}<input type="hidden" name="op" value="passwd">
+    <label>Parola curentă<input name="current" type="password" required autocomplete="current-password"></label>
+    <label>Parolă nouă<input name="new" type="password" required minlength="8" autocomplete="new-password"></label>
+    <label>Confirmă parola nouă<input name="confirm" type="password" required minlength="8" autocomplete="new-password"></label>
+    <div><button class="btn primary">{{ icon('check') }} Schimbă parola</button></div>
+  </form>
+  <h3>Nume de utilizator</h3>
+  <form method="post" class="row-form">{{ csrf_field() }}<input type="hidden" name="op" value="rename">
+    <input name="username" value="{{ session.admin }}" required class="grow"><button class="btn">{{ icon('check') }} Salvează</button></form>
+</section>
+<section class="card">
+  <div class="card-head"><h2><span class="ic">{{ icon('users') }}</span> Administratori <span class="count">{{ rows|length }}</span></h2></div>
+  <table class="table">
+    <tbody>
+    {% for r in rows %}
+      <tr><td><div class="cell-main"><div class="avatar">{{ r.username[:1] }}</div><div><b>{{ r.username }}</b><span class="muted small">din {{ r.created_at[:10] }}</span></div>{% if r.username == session.admin %}<span class="pill info plain">tu</span>{% endif %}</div></td>
+      <td class="right">{% if r.username != session.admin %}<form method="post" class="inline" data-confirm="Ștergi administratorul {{ r.username }}?">{{ csrf_field() }}<input type="hidden" name="op" value="delete"><input type="hidden" name="username" value="{{ r.username }}"><button class="btn sm icon danger" title="Șterge">{{ icon('trash', 'sm') }}</button></form>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <h3>Adaugă administrator</h3>
+  <form method="post" class="stack">{{ csrf_field() }}<input type="hidden" name="op" value="add">
+    <input name="username" placeholder="utilizator" required>
+    <input name="password" type="password" placeholder="parolă (min 8)" required minlength="8" autocomplete="new-password">
+    <div><button class="btn primary">{{ icon('plus') }} Adaugă</button></div>
+  </form>
+</section>
+</div>
+{% endblock %}

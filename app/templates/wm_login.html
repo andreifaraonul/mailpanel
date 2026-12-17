@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% from '_ui.html' import theme_btn with context %}
+{% block title %}Webmail{% endblock %}
+{% block bodyclass %}auth{% endblock %}
+{% block body %}
+<div class="auth-corner">{{ theme_btn() }}</div>
+<form class="auth-card" method="post" action="{{ url_for('webmail.login') }}">
+  {{ csrf_field() }}
+  <div class="brand-mark big">{{ icon('mail') }}</div>
+  <h1>Webmail</h1>
+  <p class="muted">Autentifică-te cu adresa ta de email</p>
+  <div class="input-icon">{{ icon('at') }}<input name="email" type="email" value="{{ email }}" placeholder="nume@domeniu.ro" autocomplete="username" required {{ 'autofocus' if not email }}></div>
+  <div class="input-icon">{{ icon('lock') }}<input name="password" type="password" placeholder="Parolă" autocomplete="current-password" required {{ 'autofocus' if email }}></div>
+  <button class="btn primary block">Intră {{ icon('arrow-right') }}</button>
+  <div class="auth-foot">{{ icon('lock', 'sm') }} Conexiune criptată HTTPS</div>
+</form>
+{% endblock %}

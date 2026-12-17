@@ -1,0 +1,46 @@
+{% extends 'wm_base.html' %}
+{% block title %}{{ m.subject }} · Webmail{% endblock %}
+{% block main %}
+<div class="read">
+  <div class="toolbar">
+    <a class="btn sm icon ghost" href="{{ url_for('webmail.mailbox', f=folder) }}" title="Înapoi">{{ icon('arrow-left', 'sm') }}</a>
+    <span class="sep"></span>
+    <a class="btn sm" href="{{ url_for('webmail.compose', mode='reply', f=folder, uid=uid) }}">{{ icon('reply', 'sm') }} Răspunde</a>
+    <a class="btn sm" href="{{ url_for('webmail.compose', mode='replyall', f=folder, uid=uid) }}">{{ icon('reply-all', 'sm') }} Tuturor</a>
+    <a class="btn sm" href="{{ url_for('webmail.compose', mode='forward', f=folder, uid=uid) }}">{{ icon('forward', 'sm') }} Redirecționează</a>
+    <span class="sep"></span>
+    <form method="post" action="{{ url_for('webmail.action') }}" class="toolbar-form">
+      {{ csrf_field() }}<input type="hidden" name="f" value="{{ folder }}"><input type="hidden" name="uid" value="{{ uid }}">
+      <input type="hidden" name="from_read" value="1"><input type="hidden" name="back" value="{{ request.full_path }}">
+      <button class="btn sm icon ghost" name="op" value="unread" title="Marchează necitit">{{ icon('mail-dot', 'sm') }}</button>
+      {% if fspecial == 'junk' %}<button class="btn sm ghost" name="op" value="notspam">{{ icon('shield-check', 'sm') }} Nu e spam</button>
+      {% else %}<button class="btn sm icon ghost" name="op" value="spam" title="Spam">{{ icon('shield-alert', 'sm') }}</button>{% endif %}
+      <button class="btn sm icon ghost" name="op" value="delete" title="Șterge">{{ icon('trash', 'sm') }}</button>
+      <select name="target" aria-label="Mută în"><option value="">Mută în…</option>{% for f in folders if f.raw != folder %}<option value="{{ f.raw }}">{{ f.label }}</option>{% endfor %}</select>
+      <button class="btn sm icon ghost" name="op" value="move" title="Mută">{{ icon('folder-move', 'sm') }}</button>
+    </form>
+    <span class="spacer"></span>
+    <a class="btn sm icon ghost" href="{{ url_for('webmail.source', f=folder, uid=uid) }}" title="Descarcă mesajul (.eml)">{{ icon('code', 'sm') }}</a>
+  </div>
+  <h1 class="subject">{{ m.subject }}</h1>
+  <div class="meta">
+    <div class="avatar">{{ (m.from|replace('"', '')|trim)[:1] or '?' }}</div>
+    <div class="who-text">
+      <b>{{ m.from }}</b>
+      <div>către {{ m.to }}{% if m.cc %} · cc {{ m.cc }}{% endif %}</div>
+    </div>
+    <span class="muted small nowrap">{{ m.date_full }}</span>
+  </div>
+  {% if m.remote_images and not img %}
+  <div class="callout">{{ icon('image') }}<div>Imaginile externe au fost blocate pentru confidențialitate. <a href="{{ url_for('webmail.read', f=folder, uid=uid, img=1) }}">Afișează imaginile</a></div></div>
+  {% endif %}
+  {% if m.attachments %}
+  <div class="atts">
+    {% for a in m.attachments %}<a class="att-chip" href="{{ url_for('webmail.attachment', f=folder, uid=uid, i=a.index) }}"><span class="ic">{{ icon('paperclip', 'sm') }}</span><span>{{ a.filename }}<br><span class="muted small">{{ a.size|size }}</span></span>{{ icon('download', 'sm') }}</a>{% endfor %}
+  </div>
+  {% endif %}
+  <div class="frame-wrap">
+    <iframe class="body-frame" sandbox="allow-popups allow-popups-to-escape-sandbox" src="{{ url_for('webmail.body', f=folder, uid=uid, img='1' if img else '0') }}"></iframe>
+  </div>
+</div>
+{% endblock %}

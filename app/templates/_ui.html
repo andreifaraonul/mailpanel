@@ -1,0 +1,5 @@
+{% macro theme_btn(cls='btn ghost icon') %}<button type="button" class="{{ cls }}" data-theme-toggle title="Temă luminoasă / întunecată" aria-label="Schimbă tema"><span class="show-light">{{ icon('moon') }}</span><span class="show-dark">{{ icon('sun') }}</span></button>{% endmacro %}
+
+{% macro status_pill(STATUS, st) %}<span class="pill {{ STATUS[st][1] }}" title="{{ STATUS[st][2] }}">{{ STATUS[st][0] }}</span>{% endmacro %}
+
+{% macro empty(ic, text) %}<div class="empty">{{ icon(ic) }}<div>{{ text }}</div></div>{% endmacro %}

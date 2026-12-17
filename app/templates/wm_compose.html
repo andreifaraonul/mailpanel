@@ -1,0 +1,30 @@
+{% extends 'wm_base.html' %}
+{% block title %}Mesaj nou · Webmail{% endblock %}
+{% block main %}
+<form class="compose" method="post" action="{{ url_for('webmail.compose') }}" enctype="multipart/form-data">
+  {{ csrf_field() }}
+  {% for k in ('in_reply_to','references','mode','f','uid') %}<input type="hidden" name="{{ k }}" value="{{ d[k] }}">{% endfor %}
+  <div class="wm-head"><h1>{{ {'reply':'Răspuns','replyall':'Răspuns tuturor','forward':'Redirecționare'}.get(d.mode, 'Mesaj nou') }}</h1>
+    <a class="btn sm ghost" href="{{ url_for('webmail.mailbox') }}">{{ icon('x', 'sm') }} Renunță</a></div>
+  <div class="compose-card">
+    <div class="cfield"><label>Către</label><input name="to" value="{{ d.to }}" placeholder="adresa@exemplu.ro, alta@exemplu.com" {{ 'autofocus' if not d.to }}>
+      <button type="button" class="linkbtn small muted" data-toggle="#ccbcc">Cc / Bcc</button></div>
+    <div id="ccbcc" class="{{ '' if d.cc or d.bcc else 'hidden' }}">
+      <div class="cfield"><label>Cc</label><input name="cc" value="{{ d.cc }}"></div>
+      <div class="cfield"><label>Bcc</label><input name="bcc" value="{{ d.bcc }}"></div>
+    </div>
+    <div class="cfield"><label>Subiect</label><input name="subject" value="{{ d.subject }}" placeholder="Subiectul mesajului"></div>
+    <textarea name="body" rows="18" {{ 'autofocus' if d.to }} data-caret-top placeholder="Scrie mesajul…">{{ d.body }}</textarea>
+    {% if d.fwd %}
+    <div class="atts">{% for a in d.fwd %}<label class="att-chip"><input type="checkbox" name="fwd" value="{{ a.index }}" checked><span class="ic">{{ icon('paperclip', 'sm') }}</span><span>{{ a.filename }} <span class="muted small">{{ a.size|size }}</span></span></label>{% endfor %}</div>
+    {% endif %}
+    <div class="compose-foot">
+      <label class="btn sm file-btn">{{ icon('paperclip', 'sm') }} Atașează<input type="file" name="attachments" multiple data-files></label>
+      <span class="muted small" id="filelist"></span>
+      <span class="spacer"></span>
+      <button class="btn sm ghost" name="save_draft" value="1" formnovalidate>{{ icon('draft', 'sm') }} Salvează ciorna</button>
+      <button class="btn primary">Trimite {{ icon('send', 'sm') }}</button>
+    </div>
+  </div>
+</form>
+{% endblock %}

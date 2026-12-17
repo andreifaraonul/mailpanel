@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% from '_ui.html' import theme_btn with context %}
+{% block bodyclass %}admin{% endblock %}
+{% block body %}
+<div class="shell">
+  <aside class="side">
+    <a class="brand" href="{{ url_for('admin.dashboard') }}"><span class="brand-mark">{{ icon('mail') }}</span><span>{{ panel_name() }}<small>Administrare</small></span></a>
+    <nav class="nav">
+      {% set ep = request.endpoint %}
+      <div class="nav-label">Mail</div>
+      <a href="{{ url_for('admin.dashboard') }}" class="{{ 'on' if ep in ('admin.dashboard','admin.domain') }}">{{ icon('globe') }}<span class="label">Domenii</span></a>
+      <a href="{{ url_for('admin.mailboxes') }}" class="{{ 'on' if ep in ('admin.mailboxes','admin.mailbox_edit') }}">{{ icon('at') }}<span class="label">Adrese email</span></a>
+      <a href="{{ url_for('admin.queue') }}" class="{{ 'on' if ep == 'admin.queue' }}">{{ icon('layers') }}<span class="label">Coadă mail</span></a>
+      <div class="nav-label">Sistem</div>
+      <a href="{{ url_for('admin.settings') }}" class="{{ 'on' if ep == 'admin.settings' }}">{{ icon('server') }}<span class="label">Server &amp; SSL</span></a>
+      <a href="{{ url_for('admin.admins') }}" class="{{ 'on' if ep == 'admin.admins' }}">{{ icon('users') }}<span class="label">Cont admin</span></a>
+      <a href="{{ webmail_url() }}" target="_blank" rel="noopener">{{ icon('external') }}<span class="label">Deschide webmail</span></a>
+    </nav>
+    <div class="side-foot">
+      <div class="who">
+        <div class="avatar">{{ (session.admin or '?')[:1] }}</div>
+        <div class="who-text"><b>{{ session.admin }}</b><span>Administrator</span></div>
+      </div>
+      <div class="side-actions">
+        {{ theme_btn('btn sm') }}
+        <form method="post" action="{{ url_for('admin.logout') }}">{{ csrf_field() }}<button class="btn sm" title="Ieșire">{{ icon('logout', 'sm') }} Ieșire</button></form>
+      </div>
+    </div>
+  </aside>
+  <div class="main">
+    <div class="mobile-bar"><button class="btn icon ghost" data-nav-toggle>{{ icon('menu') }}</button><span class="brand"><span class="brand-mark">{{ icon('mail') }}</span>{{ panel_name() }}</span></div>
+    <main class="page">{% block content %}{% endblock %}</main>
+  </div>
+</div>
+{% endblock %}

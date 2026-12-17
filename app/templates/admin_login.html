@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% from '_ui.html' import theme_btn with context %}
+{% block title %}Autentificare · {{ panel_name() }}{% endblock %}
+{% block bodyclass %}auth{% endblock %}
+{% block body %}
+<div class="auth-corner">{{ theme_btn() }}</div>
+<form class="auth-card" method="post" action="{{ url_for('admin.login') }}">
+  {{ csrf_field() }}
+  <div class="brand-mark big">{{ icon('shield-check') }}</div>
+  <h1>{{ panel_name() }}</h1>
+  <p class="muted">Panou de administrare server mail</p>
+  <div class="input-icon">{{ icon('user') }}<input name="username" placeholder="Utilizator" autocomplete="username" required autofocus></div>
+  <div class="input-icon">{{ icon('lock') }}<input name="password" type="password" placeholder="Parolă" autocomplete="current-password" required></div>
+  <button class="btn primary block">Intră în panou {{ icon('arrow-right') }}</button>
+  <div class="auth-foot">{{ icon('lock', 'sm') }} Conexiune securizată · acces doar pentru administratori</div>
+</form>
+{% endblock %}
